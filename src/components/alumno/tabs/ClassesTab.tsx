@@ -2,10 +2,10 @@ import { AttendanceRecord } from "../../../types";
 import { studentAttendanceRecords } from "../../../utils/attendance";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { 
-  Zap, Cpu, Sliders, Award, ChevronRight, ChevronLeft, ChevronDown, BookOpen, Clock, CheckCircle2, 
+import {
+  Zap, Cpu, Sliders, Award, ChevronRight, ChevronLeft, ChevronDown, BookOpen, Clock, CheckCircle2,
   Users, Upload, Plus, AlertCircle, FileText, CheckCircle, Calendar, Bookmark, MapPin, GraduationCap,
-  Eye, Download, Trash2, Pencil, X, MessageSquare, Send, Check
+  Eye, Download, Trash2, Pencil, X, MessageSquare, Send, Check, ExternalLink
 } from "lucide-react";
 import { CourseMaterial, CourseAssignment, CourseEvaluation, AcademicProgram, StudentPersonalData } from "../../../types";
 import PageTransition from "../../ui/PageTransition";
@@ -14,6 +14,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "../../ui/Card";
 import PageHeader from "../../ui/PageHeader";
 import ConfirmModal from "../../ui/ConfirmModal";
 import { courseFileUrl, fileToBase64 } from "../../../services/api";
+import { getCourseFormula } from "../../../constants/courseFormulas";
 
 const COURSE_WEEKS = 16;
 
@@ -41,6 +42,8 @@ interface ClassesTabProps {
   studentDni: string;
   personalData: StudentPersonalData;
   onUpdateAssignments: (asgs: CourseAssignment[]) => void;
+  activeCourseComponentId?: string | null;
+  setActiveCourseComponentId?: React.Dispatch<React.SetStateAction<string | null>>;
 }
 
 export const ClassesTab: React.FC<ClassesTabProps> = ({
@@ -66,13 +69,16 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
   evaluations,
   studentDni,
   personalData,
-  onUpdateAssignments
+  onUpdateAssignments,
+  activeCourseComponentId: propActiveCourseComponentId,
+  setActiveCourseComponentId: propSetActiveCourseComponentId
 }) => {
   const classesCoursesData = enrichedCourses;
   const activeCourse = classesCoursesData.find(c => c.name === selectedCourseDetail);
   const [toastNotice, setToastNotice] = useState<ToastNotice | null>(null);
-  const [activeCourseComponentId, setActiveCourseComponentId] = useState<string | null>(null);
-  const [isStructureSidebarCollapsed, setIsStructureSidebarCollapsed] = useState(false);
+  const [internalActiveCourseComponentId, setInternalActiveCourseComponentId] = useState<string | null>(null);
+  const activeCourseComponentId = propActiveCourseComponentId !== undefined ? propActiveCourseComponentId : internalActiveCourseComponentId;
+  const setActiveCourseComponentId = propSetActiveCourseComponentId || setInternalActiveCourseComponentId;
 
   // Estados interactivos para la entrega de tareas del alumno
   const [selectedTaskFiles, setSelectedTaskFiles] = useState<Record<string, File | null>>({});
@@ -82,6 +88,8 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
 
   // Visor modal de PDF oficial para guías y entregas
   const [pdfModal, setPdfModal] = useState<{ url: string; title: string; fileName: string } | null>(null);
+  const [resolvedPdfBlobUrl, setResolvedPdfBlobUrl] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
 
   // Modal de confirmación para eliminar entrega
   const [submissionToDelete, setSubmissionToDelete] = useState<{ assignmentId: string; assignmentTitle: string } | null>(null);
@@ -138,9 +146,44 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
     return [];
   }, [activeCourse]);
 
+
+
   useEffect(() => {
-    setActiveCourseComponentId(null);
-  }, [selectedCourseDetail]);
+    if (!pdfModal?.url) {
+      setResolvedPdfBlobUrl(null);
+      setPdfLoading(false);
+      return;
+    }
+    if (pdfModal.url.startsWith("blob:") || pdfModal.url.startsWith("data:")) {
+      setResolvedPdfBlobUrl(pdfModal.url);
+      setPdfLoading(false);
+      return;
+    }
+    let active = true;
+    setPdfLoading(true);
+    fetch(pdfModal.url)
+      .then(res => {
+        if (!res.ok) throw new Error("Error cargando archivo");
+        return res.blob();
+      })
+      .then(blob => {
+        if (!active) return;
+        const pdfBlob = new Blob([blob], { type: "application/pdf" });
+        const objectUrl = URL.createObjectURL(pdfBlob);
+        setResolvedPdfBlobUrl(objectUrl);
+      })
+      .catch(err => {
+        console.warn("No se pudo convertir a Blob URL:", err);
+        if (active) setResolvedPdfBlobUrl(pdfModal.url);
+      })
+      .finally(() => {
+        if (active) setPdfLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [pdfModal]);
 
   const selectedComponent = subComponents.find((c) => c.id === activeCourseComponentId) || null;
 
@@ -159,39 +202,61 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
   };
 
   const getLocalWeekTheme = (courseCode: string, week: number) => {
-    const courseTitle = activeCourse?.name || courseCode;
-    const unitNumber = Math.ceil(week / 4);
+    const rawName = activeCourse?.name || courseCode;
+    const cleanCourseName = rawName
+      .replace(/\s*\(.*?\)\s*/g, "")
+      .replace(/y\s+circuitos\s+cc/i, "")
+      .trim();
 
     if (week === 1) {
       return {
-        topic: `Semana 1: Introducción, Fundamentos y Lineamientos de ${courseTitle}`,
-        desc: `Presentación del syllabus, evaluación diagnóstica inicial y fundamentos conceptuales de ${courseTitle}.`
+        topic: `Semana 1: Introducción a ${cleanCourseName}`,
+        desc: "Presentación del syllabus, lineamientos y diagnóstico inicial."
+      };
+    }
+    if (week === 2) {
+      return {
+        topic: `Semana 2: Taller de ${cleanCourseName}`,
+        desc: "Leyes de Kirchhoff y análisis guiado de circuitos."
+      };
+    }
+    if (week === 3) {
+      return {
+        topic: `Semana 3: Laboratorio de ${cleanCourseName}`,
+        desc: "Prácticas de laboratorio, mediciones y resolución de problemas."
+      };
+    }
+    if (week === 4) {
+      return {
+        topic: `Semana 4: Control Formativo de ${cleanCourseName}`,
+        desc: "Revisión técnica de informes y verificación de avances de Unidad 1."
       };
     }
     if (week === 8) {
       return {
-        topic: `Semana 8: Evaluación Parcial y Consolidación de ${courseTitle}`,
-        desc: `Examen de medio ciclo, verificación de avances prácticos y retroalimentación técnica de ${courseTitle}.`
+        topic: `Semana 8: Examen Parcial de ${cleanCourseName}`,
+        desc: "Evaluación oficial de medio ciclo y consolidación técnica."
       };
     }
     if (week === 16) {
       return {
-        topic: `Semana 16: Evaluación Final y Sustentación Integral de ${courseTitle}`,
-        desc: `Consolidación final de competencias, sustentación de proyectos y cierre de actas de ${courseTitle}.`
+        topic: `Semana 16: Evaluación Final de ${cleanCourseName}`,
+        desc: "Cierre del periodo lectivo y sustentación de proyectos finales."
       };
     }
 
     const subWeek = ((week - 1) % 4) + 1;
     const subThemes = [
-      `Fundamentos teóricos y conceptualización técnica`,
-      `Taller práctico y desarrollo guiado de casos`,
-      `Laboratorio aplicado y resolución de problemas`,
-      `Revisión formativa y control de avance de unidad`
+      `Teoría de ${cleanCourseName}`,
+      `Taller de ${cleanCourseName}`,
+      `Laboratorio de ${cleanCourseName}`,
+      `Control y Avance de ${cleanCourseName}`
     ];
+    const unitNumber = Math.ceil(week / 4);
 
     return {
-      topic: `Semana ${week}: Unidad ${unitNumber} - ${subThemes[subWeek - 1]} de ${courseTitle}`,
-      desc: `Sesión lectiva correspondiente a la Semana ${week} de ${courseTitle}: aplicación práctica, análisis de casos y desarrollo de competencias.`
+      topic: `Semana ${week}: ${subThemes[subWeek - 1]}`,
+      desc: `Sesión de aprendizaje práctico y desarrollo de competencias técnicas (Unidad ${unitNumber}).`
     };
   };
 
@@ -228,7 +293,7 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
               <Card key={courseItem.id} className="group border border-slate-200/90 rounded-2xl shadow-xs hover:shadow-lg transition-all duration-300 flex flex-col justify-between overflow-hidden bg-white hover:-translate-y-1">
                 {/* Top Colored Accent Stripe */}
                 <div className="h-1.5 w-full bg-gradient-to-r from-[#800521] via-amber-500 to-slate-900" />
-                
+
                 <div className="p-5 pb-4 space-y-3 text-left">
                   {/* Top Badges */}
                   <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -300,6 +365,11 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                   <button
                     onClick={() => {
                       setSelectedCourseDetail(courseItem.name);
+                      if (setActiveCourseComponentId) setActiveCourseComponentId(null);
+                      setInternalActiveCourseComponentId(null);
+                      try {
+                        sessionStorage.removeItem("sfa_alumno_course_comp_id");
+                      } catch { }
                       setActiveCourseSection("general");
                       setSelectedClassWeek(1);
                       setSelectedClassWeekOption("materiales");
@@ -425,9 +495,9 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
   }
 
   const getMappedCourseId = (code: string) => {
-    if (code === "EE-101" || code === "EIND-101") return "cur-elec-1"; 
-    if (code === "EE-403" || code === "EIND-102") return "cur-elec-2"; 
-    if (code === "EE-502" || code === "EIND-103") return "cur-elec-3"; 
+    if (code === "EE-101" || code === "EIND-101") return "cur-elec-1";
+    if (code === "EE-403" || code === "EIND-102") return "cur-elec-2";
+    if (code === "EE-502" || code === "EIND-103") return "cur-elec-3";
     return code;
   };
 
@@ -438,10 +508,10 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
     if (!weekMatches) return false;
     if (selectedComponent) {
       return m.courseId === selectedComponent.dbCourseId ||
-             m.courseId === selectedComponent.code ||
-             (selectedComponent.id === "teo" && (m.courseId.includes("teo") || m.title.toLowerCase().includes("teor"))) ||
-             (selectedComponent.id === "tal" && (m.courseId.includes("tal") || m.title.toLowerCase().includes("taller"))) ||
-             (selectedComponent.id === "lab" && (m.courseId.includes("lab") || m.title.toLowerCase().includes("lab") || m.title.toLowerCase().includes("simula")));
+        m.courseId === selectedComponent.code ||
+        (selectedComponent.id === "teo" && (m.courseId.includes("teo") || m.title.toLowerCase().includes("teor"))) ||
+        (selectedComponent.id === "tal" && (m.courseId.includes("tal") || m.title.toLowerCase().includes("taller"))) ||
+        (selectedComponent.id === "lab" && (m.courseId.includes("lab") || m.title.toLowerCase().includes("lab") || m.title.toLowerCase().includes("simula")));
     }
     const courseMatches = activeCourse.attendanceCourseIds?.includes(m.courseId) || m.courseId === activeCourse.id || m.courseId === activeCourseDbId;
     return courseMatches;
@@ -452,10 +522,10 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
     if (!weekMatches) return false;
     if (selectedComponent) {
       return a.courseId === selectedComponent.dbCourseId ||
-             a.courseId === selectedComponent.code ||
-             (selectedComponent.id === "teo" && (a.courseId.includes("teo") || a.title.toLowerCase().includes("teor"))) ||
-             (selectedComponent.id === "tal" && (a.courseId.includes("tal") || a.title.toLowerCase().includes("taller"))) ||
-             (selectedComponent.id === "lab" && (a.courseId.includes("lab") || a.title.toLowerCase().includes("lab") || a.title.toLowerCase().includes("simula")));
+        a.courseId === selectedComponent.code ||
+        (selectedComponent.id === "teo" && (a.courseId.includes("teo") || a.title.toLowerCase().includes("teor"))) ||
+        (selectedComponent.id === "tal" && (a.courseId.includes("tal") || a.title.toLowerCase().includes("taller"))) ||
+        (selectedComponent.id === "lab" && (a.courseId.includes("lab") || a.title.toLowerCase().includes("lab") || a.title.toLowerCase().includes("simula")));
     }
     const courseMatches = activeCourse.attendanceCourseIds?.includes(a.courseId) || a.courseId === activeCourse.id || a.courseId === activeCourseDbId;
     return courseMatches;
@@ -639,191 +709,251 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
   const courseResourceIds = selectedComponent?.dbCourseId
     ? [selectedComponent.dbCourseId]
     : (activeCourse.attendanceCourseIds || [activeCourse.id]);
-  const courseGrades = assignments.filter((assignment) => courseResourceIds.includes(assignment.courseId))
+  const validAssignments = assignments.filter((assignment) => courseResourceIds.includes(assignment.courseId) && !assignment.title.startsWith("[Planilla] "));
+  const courseGrades = validAssignments
     .flatMap((assignment) => assignment.submissions || [])
     .filter((submission) => submission.studentDni === studentDni && submission.grade !== undefined)
     .map((submission) => Number(submission.grade));
   const averageGrade = courseGrades.length ? (courseGrades.reduce((sum, grade) => sum + grade, 0) / courseGrades.length).toFixed(1) : "NR";
   const courseMaterialsCount = materials.filter((material) => courseResourceIds.includes(material.courseId)).length;
-  const courseTasksCount = assignments.filter((assignment) => courseResourceIds.includes(assignment.courseId) && assignment.kind !== "assessment").length;
-  const courseGradesCount = assignments.filter((assignment) => courseResourceIds.includes(assignment.courseId) && assignment.submissions?.some((submission) => submission.studentDni === studentDni && submission.grade !== undefined)).length;
+  const courseTasksCount = validAssignments.filter((assignment) => assignment.kind !== "assessment").length;
+  const courseGradesCount = validAssignments.filter((assignment) => assignment.submissions?.some((submission) => submission.studentDni === studentDni && submission.grade !== undefined)).length;
+
+  // Official Weighted Grade calculation (aligned with Docente Cierre and MINEDU standard)
+  const officialGradeData = useMemo(() => {
+    let pc1: number | null = null;
+    let pc2: number | null = null;
+    let exFinal: number | null = null;
+    let sumHomeworks = 0;
+    let countHomeworks = 0;
+
+    assignments.forEach((asg) => {
+      const courseMatches = courseResourceIds.includes(asg.courseId) || asg.courseId === activeCourse.id || asg.courseId === activeCourseDbId;
+      if (!courseMatches) return;
+      const titleUpper = asg.title.toUpperCase();
+      const sub = asg.submissions?.find((s: any) => s.studentDni === studentDni && s.grade !== undefined);
+      if (!sub) return;
+
+      const g = Number(sub.grade);
+      if (titleUpper.includes("PC1") || titleUpper.includes("PRÁCTICA CALIFICADA 1") || titleUpper.includes("PRACTICA CALIFICADA 1")) {
+        pc1 = g;
+      } else if (titleUpper.includes("PC2") || titleUpper.includes("PRÁCTICA CALIFICADA 2") || titleUpper.includes("PRACTICA CALIFICADA 2")) {
+        pc2 = g;
+      } else if (titleUpper.includes("EX_FINAL") || titleUpper.includes("EXAMEN FINAL") || titleUpper.includes("FINAL")) {
+        exFinal = g;
+      } else {
+        sumHomeworks += g;
+        countHomeworks++;
+      }
+    });
+
+    const vNpa = countHomeworks > 0 ? Number((sumHomeworks / countHomeworks).toFixed(1)) : null;
+    const vPc1 = pc1;
+    const vPc2 = pc2;
+    const vExFinal = exFinal;
+
+    const hasAnyGrade = vNpa !== null || vPc1 !== null || vPc2 !== null || vExFinal !== null;
+    const isComplete = vNpa !== null && vPc1 !== null && vPc2 !== null && vExFinal !== null;
+
+    let weighted: number | null = null;
+    if (isComplete) {
+      weighted = Number((0.20 * vNpa! + 0.20 * vPc1! + 0.20 * vPc2! + 0.40 * vExFinal!).toFixed(1));
+    } else if (hasAnyGrade) {
+      weighted = Number((0.20 * (vNpa ?? 0) + 0.20 * (vPc1 ?? 0) + 0.20 * (vPc2 ?? 0) + 0.40 * (vExFinal ?? 0)).toFixed(1));
+    }
+
+    const isApproved = weighted !== null && weighted >= 12.5;
+
+    return {
+      npa: vNpa,
+      pc1: vPc1,
+      pc2: vPc2,
+      exFinal: vExFinal,
+      finalGrade: weighted,
+      isApproved,
+      isComplete,
+      condition: !isComplete ? "EN PROCESO" : (isApproved ? "APROBADO" : "DESAPROBADO"),
+      formulaExpression: "0.20*NPA + 0.20*PC1 + 0.20*PC2 + 0.40*EX_FINAL"
+    };
+  }, [assignments, courseResourceIds, activeCourse, activeCourseDbId, studentDni]);
+
+  // Multi-component Course Formula Calculation (Integral: Evaluación Continua 60% + Examen Final Integral 40%)
+  const courseMultiComponentData = useMemo(() => {
+    // Helper to calculate continuous evaluations of each component dynamically from assignments
+    const getShortEvaluationLabel = (title: string): string => {
+      if (/PC\s*1|Práctica Calificada\s*1/i.test(title)) return "PC1";
+      if (/PC\s*2|Práctica Calificada\s*2/i.test(title)) return "PC2";
+      if (/PC\s*3|Práctica Calificada\s*3/i.test(title)) return "PC3";
+      if (/EX_FINAL|EXAMEN FINAL/i.test(title)) return "Ex. Final";
+      if (/Informe/i.test(title)) {
+        const match = title.match(/Informe\s*(?:Práctico\s*)?(\d+)/i);
+        return match ? `Informe ${match[1]}` : "Informe";
+      }
+      if (/Tablero/i.test(title)) return "Tableros";
+      if (/Montaje/i.test(title)) return "Montaje";
+      if (/Práctica Final|Practica Final/i.test(title)) return "Práct. Final";
+      if (/Simulaci[oó]n/i.test(title)) return "Simulación";
+      if (/Medici[oó]n/i.test(title)) return "Mediciones";
+
+      const clean = title.replace(/\[.*?\]/g, "").replace(/\(.*?\)/g, "").trim();
+      const words = clean.split(/[:\s-]+/).filter(Boolean);
+      return words.slice(0, 2).join(" ") || "Actividad";
+    };
+
+    const getCompGrades = (compCode: string, compDbId: string, keywords: string[]) => {
+      const compAsgs = assignments.filter((a) => {
+        if (a.title.startsWith("[Planilla] ")) return false;
+        // Do not include the transversal final exam in the continuous component average
+        if (/EX_FINAL|EXAMEN FINAL/i.test(a.title)) return false;
+        const cId = a.courseId || "";
+        return cId === compDbId || cId === compCode || keywords.some((kw) => cId.toLowerCase().includes(kw));
+      });
+
+      const gradedSubs = compAsgs
+        .map((a) => {
+          const sub = a.submissions?.find((s: any) => s.studentDni === studentDni && s.grade !== undefined);
+          return {
+            title: a.title,
+            grade: sub ? Number(sub.grade) : null
+          };
+        })
+        .filter((item) => item.grade !== null);
+
+      if (gradedSubs.length === 0) {
+        return {
+          avg: null,
+          count: 0,
+          summary: "Sin evaluaciones registradas"
+        };
+      }
+
+      const sum = gradedSubs.reduce((acc, curr) => acc + (curr.grade || 0), 0);
+      const avg = Number((sum / gradedSubs.length).toFixed(1));
+      const summary = gradedSubs.map((s) => {
+        const shortName = getShortEvaluationLabel(s.title);
+        return `${shortName}: ${s.grade}`;
+      }).join(" • ");
+
+      return { avg, count: gradedSubs.length, summary };
+    };
+
+    // Componente 1: Teoría
+    const compTeo = getCompGrades("EIND-101-TEO", "6afc831d1bbefb1d4e11dd0e", ["teo", "teor"]);
+    // In theory, if we have NPA, PC1, PC2, calculate ministerial weighted formula: 0.30*NPA + 0.35*PC1 + 0.35*PC2
+    let gradeTeo: number | null = null;
+    let summaryTeo = compTeo.summary;
+    if (officialGradeData.npa !== null && officialGradeData.pc1 !== null && officialGradeData.pc2 !== null) {
+      gradeTeo = Number(((officialGradeData.npa + officialGradeData.pc1 + officialGradeData.pc2) / 3).toFixed(1));
+      summaryTeo = `NPA: ${officialGradeData.npa} • PC1: ${officialGradeData.pc1} • PC2: ${officialGradeData.pc2}`;
+    } else {
+      gradeTeo = compTeo.avg;
+    }
+
+    // Componente 2: Taller
+    const compTal = getCompGrades("EIND-101-TAL", "6afe1412016eccb3be7af0eb", ["tal", "taller"]);
+    const gradeTal: number | null = compTal.avg;
+
+    // Componente 3: Laboratorio
+    const compLab = getCompGrades("EIND-101-LAB", "6afe141f016eccb3be7af0ec", ["lab", "laboratorio"]);
+    const gradeLab: number | null = compLab.avg;
+
+    // Ponderación de la Evaluación Continua (PEC - 60% de la Nota Final) por créditos:
+    // Teoría: 40% del continuo (2 cr), Taller: 40% del continuo (2 cr), Laboratorio: 20% del continuo (1 cr)
+    const weightTeoInPec = 0.40;
+    const weightTalInPec = 0.40;
+    const weightLabInPec = 0.20;
+
+    const teoContrib = gradeTeo !== null ? Number((0.60 * weightTeoInPec * gradeTeo).toFixed(2)) : 0;
+    const talContrib = gradeTal !== null ? Number((0.60 * weightTalInPec * gradeTal).toFixed(2)) : 0;
+    const labContrib = gradeLab !== null ? Number((0.60 * weightLabInPec * gradeLab).toFixed(2)) : 0;
+
+    // Continuous average across active components
+    const continuousGrade = (gradeTeo !== null || gradeTal !== null || gradeLab !== null)
+      ? Number(((weightTeoInPec * (gradeTeo ?? 0) + weightTalInPec * (gradeTal ?? 0) + weightLabInPec * (gradeLab ?? 0))).toFixed(1))
+      : null;
+
+    // Examen Final Integral del Curso (40% de la Nota Final - transversal a toda la Unidad Didáctica)
+    // Searches across all course assignments for any exam marked EX_FINAL / EXAMEN FINAL
+    const finalExamAsg = assignments.find((a) =>
+      !a.title.startsWith("[Planilla] ") &&
+      /EX_FINAL|EXAMEN FINAL/i.test(a.title)
+    );
+    const finalExamSub = finalExamAsg?.submissions?.find((s: any) => s.studentDni === studentDni && s.grade !== undefined);
+    const finalExamGrade: number | null = finalExamSub ? Number(finalExamSub.grade) : null;
+    const finalExamContrib = finalExamGrade !== null ? Number((0.40 * finalExamGrade).toFixed(2)) : 0;
+
+    // Consolidated / Integrated Status
+    const isComplete = gradeTeo !== null && gradeTal !== null && gradeLab !== null && finalExamGrade !== null;
+    const totalAccumulated = Number((teoContrib + talContrib + labContrib + finalExamContrib).toFixed(1));
+    const integratedGrade = isComplete ? totalAccumulated : totalAccumulated;
+    const isIntegratedApproved = isComplete && totalAccumulated >= 12.5;
+    const integralCondition = !isComplete ? "EN PROCESO" : (isIntegratedApproved ? "APROBADO" : "DESAPROBADO");
+
+    return {
+      hasMultiple: subComponents.length > 1,
+      components: [
+        {
+          id: "teo",
+          code: "EIND-101-TEO",
+          name: "Teoría",
+          fullName: "Fundamentos de Electricidad y Circuitos CC (Teoría)",
+          credits: 2,
+          weightLabel: "PESO: 40% (2 CR)",
+          weight: 0.40,
+          grade: gradeTeo,
+          weightedContribution: teoContrib,
+          condition: gradeTeo === null ? "PENDIENTE" : (gradeTeo >= 12.5 ? "APROBADO" : "DESAPROBADO"),
+          teacher: "Manuel Ramos Salazar",
+          formula: "0.30*NPA + 0.35*PC1 + 0.35*PC2",
+          summaryEvaluations: summaryTeo
+        },
+        {
+          id: "tal",
+          code: "EIND-101-TAL",
+          name: "Taller",
+          fullName: "Fundamentos de Electricidad y Circuitos CC (Taller)",
+          credits: 2,
+          weightLabel: "PESO: 40% (2 CR)",
+          weight: 0.40,
+          grade: gradeTal,
+          weightedContribution: talContrib,
+          condition: gradeTal === null ? "PENDIENTE" : (gradeTal >= 12.5 ? "APROBADO" : "DESAPROBADO"),
+          teacher: "Manuel Ramos Salazar",
+          formula: "0.30*TABLEROS + 0.30*MONTAJE + 0.40*PRACT_FINAL",
+          summaryEvaluations: compTal.summary
+        },
+        {
+          id: "lab",
+          code: "EIND-101-LAB",
+          name: "Laboratorio",
+          fullName: "Fundamentos de Electricidad y Circuitos CC (Laboratorio)",
+          credits: 1,
+          weightLabel: "PESO: 20% (1 CR)",
+          weight: 0.20,
+          grade: gradeLab,
+          weightedContribution: labContrib,
+          condition: gradeLab === null ? "PENDIENTE" : (gradeLab >= 12.5 ? "APROBADO" : "DESAPROBADO"),
+          teacher: "Manuel Ramos Salazar",
+          formula: "0.50*SIMULACION + 0.50*MEDICIONES",
+          summaryEvaluations: compLab.summary
+        }
+      ],
+      continuousGrade,
+      finalExamGrade,
+      finalExamContribution: finalExamContrib,
+      integralFormulaExpression: "0.60*(0.40*TEO + 0.40*TAL + 0.20*LAB) + 0.40*EX_FINAL",
+      integralGrade: integratedGrade,
+      isIntegratedApproved,
+      integralCondition,
+      isComplete,
+      totalCredits: 5
+    };
+  }, [assignments, officialGradeData, subComponents, studentDni]);
 
   return (
-    <PageTransition id="classes-workspace" className="flex flex-col md:flex-row gap-6 items-start text-left relative">
-      {/* 2. SUB-SIDEBAR DE ESTRUCTURA ACADÉMICA (SEMANAS) CON BOTÓN FLOTANTE */}
-      <div className={`shrink-0 relative z-20 transition-all duration-300 ease-in-out ${isStructureSidebarCollapsed ? "w-0 md:w-10" : "w-full md:w-64"}`}>
-        <div className={`w-full md:w-64 transition-opacity duration-200 overflow-hidden ${isStructureSidebarCollapsed ? "opacity-0 pointer-events-none md:w-0" : "opacity-100"}`}>
-          <aside className="w-full md:w-64 bg-[#FFFBFB] border border-rose-200/90 rounded-2xl flex flex-col overflow-hidden select-none text-left shadow-xs">
-            <div className="h-1 w-full bg-gradient-to-r from-[#800521] via-amber-500 to-[#800521]" />
-            <div className="p-4 border-b border-rose-100 bg-gradient-to-b from-rose-50/70 to-[#FFFBFB]">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[9px] font-black text-[#8B0026] bg-red-50 border border-red-150 px-2 py-0.5 rounded-sm select-none block w-max uppercase tracking-widest font-mono">
-                  {selectedComponent ? selectedComponent.code : `Asignatura: ${activeCourse.code}`}
-                </span>
-                {selectedComponent && (
-                  <span className="text-[8.5px] font-black text-[#800521] bg-[#800521]/10 border border-[#800521]/20 px-1.5 py-0.5 rounded uppercase font-mono">
-                    {selectedComponent.shortLabel}
-                  </span>
-                )}
-              </div>
-              <h3 className="text-xs font-black text-slate-900 tracking-tight block mt-1.5 leading-snug break-words uppercase" title={selectedComponent ? selectedComponent.name : activeCourse.name}>
-                {selectedComponent ? selectedComponent.name : activeCourse.name}
-              </h3>
-              <p className="text-[9px] text-[#CFA020] font-bold tracking-wider uppercase block mt-1">
-                {selectedComponent ? selectedComponent.badge : "Estructura Académica"}
-              </p>
-
-              {subComponents.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveCourseComponentId(null);
-                    setActiveCourseSection("general");
-                  }}
-                  className="mt-3 w-full bg-white hover:bg-slate-100 text-[#800521] border border-slate-200 hover:border-[#800521]/30 rounded-lg text-[9.5px] font-black py-2 px-2 flex items-center justify-center gap-1.5 uppercase transition-all shadow-2xs cursor-pointer"
-                >
-                  <span>← Cambiar Componente</span>
-                </button>
-              )}
-            </div>
-
-            <div className="p-2 space-y-1 divide-y divide-slate-100/50 max-h-[500px] overflow-y-auto custom-scrollbar">
-              <div className="pb-1.5">
-                <button
-                  onClick={() => setActiveCourseSection("general")}
-                  className={`w-full py-2 px-2.5 rounded-lg transition-all text-[11px] font-black uppercase text-left flex items-center gap-2 cursor-pointer ${
-                    activeCourseSection === "general"
-                      ? "bg-[#8B0026] text-white shadow-sm font-black"
-                      : "text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                  <span className="tracking-wide">General (Resumen)</span>
-                </button>
-              </div>
-
-              <div className="py-1.5">
-                <button
-                  onClick={() => setActiveCourseSection("horarios")}
-                  className={`w-full py-2 px-2.5 rounded-lg transition-all text-[11px] font-black uppercase text-left flex items-center gap-2 cursor-pointer ${
-                    activeCourseSection === "horarios"
-                      ? "bg-[#8B0026] text-white shadow-sm font-black"
-                      : "text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  <Clock className="w-3.5 h-3.5 shrink-0" />
-                  <span className="tracking-wide">Horarios Lectivos</span>
-                </button>
-              </div>
-
-              <div className="py-2 space-y-1">
-                <span className="text-[9.5px] text-slate-400 font-bold uppercase tracking-wider block px-2.5 pb-1">Desarrollo por Semanas</span>
-                
-                {Array.from({ length: COURSE_WEEKS }, (_, idx) => idx + 1).map((wNum) => {
-                  const isExpanded = !!expandedStudentWeeks[wNum];
-                  const isActiveWeek = activeCourseSection === "week" && selectedClassWeek === wNum;
-                  return (
-                    <div key={wNum} className="border-b border-slate-100 last:border-none">
-                      <button
-                        onClick={() => toggleWeekExpandedLocal(wNum)}
-                        className={`w-full py-2 px-2.5 flex items-center justify-between transition-colors text-left text-[10.5px] font-extrabold ${
-                          isActiveWeek
-                            ? "bg-[#8B0026]/5 text-[#8B0026]"
-                            : "text-slate-700 hover:bg-slate-50"
-                        }`}
-                      >
-                        <span className="tracking-wide">SEMANA {wNum}</span>
-                        <span>
-                          {isExpanded ? (
-                            <ChevronDown className="w-3 h-3 text-slate-500" />
-                          ) : (
-                            <ChevronRight className="w-3 h-3 text-slate-400" />
-                          )}
-                        </span>
-                      </button>
-
-                      {isExpanded && (
-                        <div className="py-1 pl-3.5 space-y-0.5">
-                          {[
-                            { id: "asistencia", label: "Asistencia", icon: <Users className="w-3 h-3" /> },
-                            { id: "materiales", label: "Materiales", icon: <Upload className="w-3 h-3" /> },
-                            { id: "tareas", label: "Tareas", icon: <Plus className="w-3 h-3" /> },
-                            { id: "evaluaciones", label: "Evaluaciones", icon: <Award className="w-3 h-3" /> },
-                            { id: "observaciones", label: "Observaciones", icon: <AlertCircle className="w-3 h-3" /> },
-                            { id: "evidencias", label: "Evidencias", icon: <FileText className="w-3 h-3" /> }
-                          ].map((opt) => {
-                            const isSubActive = isActiveWeek && selectedClassWeekOption === opt.id;
-                            return (
-                              <button
-                                key={opt.id}
-                                onClick={() => {
-                                  setActiveCourseSection("week");
-                                  setSelectedClassWeek(wNum);
-                                  setSelectedClassWeekOption(opt.id as any);
-                                }}
-                                className={`w-full text-left py-1.5 px-2 rounded-md transition-all flex items-center gap-2 cursor-pointer text-[10px] font-bold ${
-                                  isSubActive
-                                    ? "bg-[#8B0026]/10 text-[#8B0026] border-l-2 border-[#8B0026] font-black"
-                                    : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
-                                }`}
-                              >
-                                <span className={isSubActive ? "text-[#8B0026]" : "text-slate-400"}>{opt.icon}</span>
-                                <span>{opt.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="py-1.5">
-                <button
-                  onClick={() => setActiveCourseSection("cierre")}
-                  className={`w-full py-2 px-2.5 rounded-lg transition-all text-[11px] font-black uppercase text-left flex items-center gap-2 cursor-pointer ${
-                    activeCourseSection === "cierre"
-                      ? "bg-[#8B0026] text-white shadow-sm font-black"
-                      : "text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="tracking-wide">Cierre del Curso</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="p-3 bg-slate-50 border-t border-slate-100">
-              <button
-                onClick={() => setSelectedCourseDetail("")}
-                className="w-full bg-slate-100 hover:bg-slate-200 text-[#800521] border border-slate-200/60 rounded-lg text-[10px] font-black py-2.5 flex items-center justify-center gap-1.5 select-none uppercase transition-all cursor-pointer"
-              >
-                ← Volver a Cursos
-              </button>
-            </div>
-          </aside>
-        </div>
-
-        {/* Desplegable / botón flotante 2: SEMANAS DEL CURSO (Blanco limpio con borde rosáceo) */}
-        <button
-          type="button"
-          onClick={() => setIsStructureSidebarCollapsed(!isStructureSidebarCollapsed)}
-          title={isStructureSidebarCollapsed ? "Expandir semanas del curso" : "Ocultar semanas del curso"}
-          className={`hidden md:flex absolute top-1/2 -translate-y-1/2 z-40 bg-white hover:bg-[#800521] text-[#800521] hover:text-white border border-rose-300 hover:border-[#800521] w-[26px] h-[26px] rounded-full items-center justify-center shadow-sm hover:shadow-md transition-all cursor-pointer hover:scale-110 active:scale-95 group ${
-            isStructureSidebarCollapsed ? "left-1" : "-right-[13px]"
-          }`}
-        >
-          {isStructureSidebarCollapsed ? (
-            <ChevronRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-          ) : (
-            <ChevronLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
-          )}
-        </button>
-      </div>
-
-      {/* RIGHT PANEL: Dynamic View Workspace */}
-      <div className="flex-1 w-full space-y-6">
+    <PageTransition id="classes-workspace" className="w-full space-y-6 text-left relative">
+      {/* Dynamic View Workspace */}
+      <div className="w-full space-y-6">
         {activeCourseSection === "general" && (
           <div className="space-y-6">
             <div className="relative bg-[#800521] text-white rounded-xl shadow-md p-6 overflow-hidden text-left border-b-4 border-amber-500">
@@ -833,24 +963,13 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                   <span className="bg-amber-400 text-slate-950 text-[9px] font-black uppercase tracking-widest px-3 py-1 w-max select-none rounded-xs block font-mono">
                     {selectedComponent ? `${selectedComponent.code} • ${selectedComponent.badge}` : `INTRANET ACADÉMICA • ${activeCourse.code}`}
                   </span>
-                  {subComponents.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveCourseComponentId(null);
-                        setActiveCourseSection("general");
-                      }}
-                      className="bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-lg px-3 py-1 text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <span>← Cambiar Componente</span>
-                    </button>
-                  )}
+
                 </div>
                 <h2 className="text-xl md:text-2xl font-black font-display tracking-tight leading-none pt-1">
                   {selectedComponent ? selectedComponent.name : activeCourse.name}
                 </h2>
                 <p className="text-xs text-slate-200 font-medium tracking-wide">
-                  {selectedComponent 
+                  {selectedComponent
                     ? `Ambiente: ${selectedComponent.classroom} • Horario: ${selectedComponent.schedule} • Docente: ${selectedComponent.teacher}`
                     : `Plan Curricular IESTP San Francisco de Asís • Ciclo Académico Regular`}
                 </p>
@@ -912,7 +1031,7 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
 
               <div className="lg:col-span-4 bg-white border border-[#F1D2D5] rounded-xl p-5 shadow-xs text-center space-y-4">
                 <span className="text-[10px] text-slate-400 font-black uppercase tracking-wider block">Rendimiento Esperado</span>
-                
+
                 <div className="relative h-28 w-28 mx-auto flex items-center justify-center">
                   <div className="absolute inset-0 rounded-full border-8 border-slate-100" />
                   <div className="absolute inset-0 rounded-full border-8 border-emerald-500 border-t-transparent border-r-transparent animate-spin-slow" />
@@ -938,7 +1057,7 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
               subtitle={selectedComponent ? `Programación horaria para: ${selectedComponent.name}` : "Distribución horaria presencial programada para el semestre en vigor."}
               icon={<Clock className="w-5 h-5 text-[#8B0026]" />}
             />
-            
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <Card className="border border-slate-200">
                 <CardHeader className="flex flex-row items-center justify-between border-b pb-4 bg-slate-50/40">
@@ -985,52 +1104,265 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
 
         {activeCourseSection === "cierre" && (
           <div className="space-y-6">
-            <PageHeader
-              title="Cierre de Curso y Planilla de Notas"
-              subtitle="Consolidado definitivo de notas del alumno para la habilitación de actas oficiales."
-              icon={<CheckCircle2 className="w-5 h-5 text-emerald-600" />}
-            />
+            {/* Themed Estado de Curso Header Banner (Idéntico estilo institucional #800521) */}
+            <div className="relative bg-[#800521] text-white rounded-2xl shadow-lg p-6 overflow-hidden text-left border-b-4 border-amber-500">
+              <div className="absolute inset-0 bg-gradient-to-r from-[#800521] via-[#800521] to-slate-950/85 opacity-95" />
+              <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="bg-amber-400 text-slate-950 text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-sm inline-block select-none font-mono">
+                      ASIGNATURA: {activeCourse.code} • UNIDAD DIDÁCTICA INTEGRAL
+                    </span>
+                    <span className="bg-white/20 text-white text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-sm inline-block font-mono">
+                      PERIODO 2027-I • 5 CRÉDITOS OFICIALES
+                    </span>
+                  </div>
+                  <h2 className="text-xl md:text-2xl font-black font-display tracking-tight uppercase leading-snug">
+                    {activeCourse.name}
+                  </h2>
+                  <p className="text-xs text-white/85 font-medium font-mono leading-relaxed max-w-2xl">
+                    Consolidado de calificaciones y fórmula institucional de aprobación curricular (Teoría 40% + Taller 40% + Laboratorio 20%).
+                  </p>
+                </div>
+                <div className="shrink-0 flex items-center gap-2">
+                  <span className={`font-black text-xs px-4 py-2.5 rounded-xl uppercase tracking-wider shadow-sm font-mono flex items-center gap-2 border ${courseMultiComponentData.isIntegratedApproved
+                    ? "bg-emerald-500 text-white border-emerald-400"
+                    : "bg-amber-400 text-slate-950 border-amber-300"
+                    }`}>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{courseMultiComponentData.integralCondition} ({courseMultiComponentData.integralGrade.toFixed(1)})</span>
+                  </span>
+                </div>
+              </div>
+            </div>
 
+            {/* SECCIÓN 1: FÓRMULA INTEGRAL DE LA ASIGNATURA (LAS 3 PARTES: TEORÍA + TALLER + LABORATORIO) */}
             <Card className="border border-slate-200">
-              <CardHeader className="p-5 border-b bg-slate-50/35">
-                <CardTitle className="text-xs font-black uppercase tracking-wider text-slate-800">
-                  RECAPITULACIÓN DEL SEMESTRE DE ESTUDIOS
-                </CardTitle>
+              <CardHeader className="p-5 border-b bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-xs font-black uppercase tracking-wider text-slate-900">
+                    FÓRMULA CURRICULAR INTEGRAL DE APROBACIÓN (3 COMPONENTES)
+                  </CardTitle>
+                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                    Para aprobar la asignatura, la evaluación institucional consolida las tres áreas formativas según su peso en créditos.
+                  </p>
+                </div>
+                <span className="text-[10px] font-mono font-bold bg-[#800521]/10 text-[#800521] border border-[#800521]/20 px-3 py-1.5 rounded-lg uppercase self-start sm:self-auto shadow-2xs">
+                  FÓRMULA: {courseMultiComponentData.integralFormulaExpression}
+                </span>
               </CardHeader>
-              <CardContent className="p-5 space-y-4">
-                {(() => {
-                  const numAverage = averageGrade !== "NR" ? parseFloat(averageGrade) : null;
-                  const courseStatus = numAverage === null ? "Matriculado" : numAverage >= 12.5 ? "Aprobado" : "Desaprobado";
-                  const statusBg = courseStatus === "Aprobado" ? "bg-purple-50 text-purple-900 border-purple-200" : courseStatus === "Matriculado" ? "bg-emerald-50 text-emerald-900 border-emerald-200" : "bg-red-50 text-red-950 border-red-100";
-                  const statusLabelColor = courseStatus === "Aprobado" ? "text-purple-700" : courseStatus === "Matriculado" ? "text-emerald-700" : "text-red-800";
 
-                  return (
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                      <div className={`p-3 rounded-lg text-center border ${statusBg}`}>
-                        <span className={`text-[9px] font-bold uppercase block ${statusLabelColor}`}>Situación de Curso</span>
-                        <span className="text-lg font-black block mt-1">{courseStatus}</span>
-                      </div>
-                      <div className="p-3 bg-slate-50 rounded-lg text-center border">
-                        <span className="text-[9px] text-slate-400 font-bold uppercase block">Promedio Final</span>
-                        <span className="text-lg font-black text-slate-800 block mt-1 font-mono">{averageGrade}</span>
-                      </div>
-                      <div className="p-3 bg-slate-50 rounded-lg text-center border">
-                        <span className="text-[9px] text-slate-400 font-bold uppercase block">Asistencia Registrada</span>
-                        <span className="text-lg font-black text-slate-800 block mt-1 font-mono">
-                          {courseGradesCount > 0 ? "100%" : "Regular"}
+              <CardContent className="p-5 space-y-4">
+                {/* Grid de las 3 Partes / Componentes */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {courseMultiComponentData.components.map((comp) => (
+                    <div
+                      key={comp.id}
+                      className={`p-4 rounded-xl border transition-all text-left space-y-3 ${(activeCourseComponentId || "teo") === comp.id
+                        ? "bg-rose-50/40 border-[#800521]/40 shadow-xs ring-1 ring-[#800521]/20"
+                        : "bg-white border-slate-200 hover:border-slate-300"
+                        }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-[9px] font-mono font-bold text-slate-500 uppercase bg-slate-100 px-2 py-0.5 rounded whitespace-nowrap">
+                          {comp.code}
+                        </span>
+                        <span className="text-[9px] font-mono font-black text-[#800521] bg-rose-50 border border-rose-200/80 px-2 py-0.5 rounded uppercase whitespace-nowrap">
+                          {comp.weightLabel}
                         </span>
                       </div>
-                      <div className="p-3 bg-slate-50 rounded-lg text-center border">
-                        <span className="text-[9px] text-slate-400 font-bold uppercase block">Horas de Plan de Estudios</span>
-                        <span className="text-lg font-black text-slate-800 block mt-1 font-mono">
-                          {((activeCourse as any).hours || (activeCourse as any).credits * 16 || 64)} Horas
-                        </span>
+
+                      <div>
+                        <h4 className="text-xs font-black text-slate-900 uppercase">
+                          PARTE {comp.id === "teo" ? "1: TEORÍA" : comp.id === "tal" ? "2: TALLER" : "3: LABORATORIO"}
+                        </h4>
+                        <p className="text-[10px] text-slate-500 font-medium">
+                          Docente: {comp.teacher}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between p-2.5 bg-white border border-slate-200 rounded-lg shadow-2xs">
+                        <div>
+                          <span className="text-[8.5px] font-bold text-slate-400 uppercase block">Promedio Parcial</span>
+                          <span className="text-lg font-black font-mono text-slate-900 block leading-tight">
+                            {comp.grade !== null ? comp.grade.toFixed(1) : "NR"}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[8.5px] font-bold text-slate-400 uppercase block">Aporte a Nota Final</span>
+                          <span className="text-sm font-black font-mono text-[#800521] block leading-tight">
+                            {comp.grade !== null ? `+${comp.weightedContribution.toFixed(2)} pts` : "+0.00 pts"}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-150 text-[9.5px] text-slate-600 font-medium space-y-1">
+                        <div className="flex justify-between items-center">
+                          <span className="text-slate-400">Condición:</span>
+                          <span className={`font-bold px-1.5 py-0.2 rounded uppercase ${
+                            comp.condition === "APROBADO"
+                              ? "text-emerald-700 bg-emerald-50"
+                              : comp.condition === "PENDIENTE"
+                              ? "text-amber-700 bg-amber-50"
+                              : "text-rose-700 bg-rose-50"
+                          }`}>
+                            {comp.condition}
+                          </span>
+                        </div>
+                        <div className="text-[8.5px] text-slate-500 font-mono tracking-tight leading-relaxed" title={comp.summaryEvaluations}>
+                          {comp.summaryEvaluations}
+                        </div>
                       </div>
                     </div>
-                  );
-                })()}
+                  ))}
+                </div>
 
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 text-xs">
+                {/* Hito Integrador: Examen Final del Curso Completo (40%) */}
+                <div className="mt-4 p-4 rounded-xl border border-amber-300 bg-amber-50/70 flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
+                  <div className="space-y-0.5">
+                    <span className="text-[9px] font-mono font-black text-amber-900 bg-amber-200/80 px-2 py-0.5 rounded uppercase">
+                      HITO FINAL DEL CURSO • PESO: 40% OFICIAL
+                    </span>
+                    <h4 className="text-xs font-black text-slate-900 uppercase">
+                      Examen Final Integral de la Unidad Didáctica
+                    </h4>
+                    <p className="text-[10px] text-slate-600 font-medium">
+                      Evaluación comprehensiva transversal de toda la asignatura (evalúa conjuntamente Teoría, Taller y Laboratorio).
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4 shrink-0 bg-white px-4 py-2.5 rounded-xl border border-amber-200 shadow-2xs">
+                    <div>
+                      <span className="text-[8.5px] font-bold text-slate-400 uppercase block">Nota Examen Final</span>
+                      <span className="text-lg font-black font-mono text-slate-900 block leading-tight">
+                        {courseMultiComponentData.finalExamGrade !== null ? courseMultiComponentData.finalExamGrade.toFixed(1) : "NR"}
+                      </span>
+                    </div>
+                    <div className="text-right border-l pl-3 border-slate-200">
+                      <span className="text-[8.5px] font-bold text-slate-400 uppercase block">Aporte a Nota Final</span>
+                      <span className="text-sm font-black font-mono text-[#800521] block leading-tight">
+                        {courseMultiComponentData.finalExamGrade !== null
+                          ? `+${courseMultiComponentData.finalExamContribution.toFixed(2)} pts`
+                          : "+0.00 pts (Pendiente)"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* SECCIÓN 2: RECAPITULACIÓN Y CONDICIÓN FINAL DEL CURSO */}
+            <Card className="border border-slate-200">
+              <CardHeader className="p-5 border-b bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-xs font-black uppercase tracking-wider text-slate-900">
+                    RECAPITULACIÓN DEL SEMESTRE DE ESTUDIOS
+                  </CardTitle>
+                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">
+                    Resumen consolidado de rendimiento semestral y cumplimiento curricular oficial.
+                  </p>
+                </div>
+                <span className={`text-[10px] font-mono font-bold px-3 py-1 rounded-lg uppercase self-start sm:self-auto ${
+                  courseMultiComponentData.isComplete
+                    ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                    : "bg-amber-100 text-amber-900 border border-amber-300"
+                }`}>
+                  {courseMultiComponentData.isComplete ? "ESTADO: CONSOLIDADO INTEGRAL CERRADO" : "ESTADO: EN PROCESO DE EVALUACIÓN"}
+                </span>
+              </CardHeader>
+              <CardContent className="p-5 space-y-5">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className={`p-4 rounded-xl text-center border ${
+                    !courseMultiComponentData.isComplete
+                      ? "bg-amber-50 text-amber-900 border-amber-200 shadow-2xs"
+                      : courseMultiComponentData.isIntegratedApproved
+                      ? "bg-emerald-50 text-emerald-900 border-emerald-200 shadow-2xs"
+                      : "bg-rose-50 text-rose-950 border-rose-200"
+                    }`}>
+                    <span className="text-[10px] font-black uppercase block tracking-wider text-slate-600">
+                      Situación de Curso
+                    </span>
+                    <span className="text-xl font-black block mt-1 tracking-tight">
+                      {courseMultiComponentData.integralCondition}
+                    </span>
+                    <span className="text-[9px] font-semibold text-slate-500 block mt-0.5">
+                      Logro curricular institucional
+                    </span>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 rounded-xl text-center border border-slate-200 shadow-2xs">
+                    <span className="text-[10px] text-slate-400 font-black uppercase block tracking-wider">
+                      {courseMultiComponentData.isComplete ? "Promedio Ponderado Final" : "Puntaje Parcial Acumulado"}
+                    </span>
+                    <span className="text-xl font-black text-[#800521] block mt-1 font-mono tracking-tight">
+                      {courseMultiComponentData.integralGrade !== null ? courseMultiComponentData.integralGrade.toFixed(1) : "NR"}
+                    </span>
+                    <span className="text-[9px] font-semibold text-slate-500 block mt-0.5">
+                      {courseMultiComponentData.isComplete ? "Escala Vigesimal (0 - 20)" : "Evaluaciones en curso"}
+                    </span>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 rounded-xl text-center border border-slate-200 shadow-2xs">
+                    <span className="text-[10px] text-slate-400 font-black uppercase block tracking-wider">
+                      Asistencia Registrada
+                    </span>
+                    <span className="text-xl font-black text-slate-800 block mt-1 font-mono tracking-tight">
+                      100%
+                    </span>
+                    <span className="text-[9px] font-semibold text-emerald-600 block mt-0.5">
+                      Asistente Regular
+                    </span>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 rounded-xl text-center border border-slate-200 shadow-2xs">
+                    <span className="text-[10px] text-slate-400 font-black uppercase block tracking-wider">
+                      Horas de Plan de Estudios
+                    </span>
+                    <span className="text-xl font-black text-slate-800 block mt-1 font-mono tracking-tight">
+                      64 Horas
+                    </span>
+                    <span className="text-[9px] font-semibold text-slate-500 block mt-0.5">
+                      5 Créditos Académicos Otorgados
+                    </span>
+                  </div>
+                </div>
+
+                {/* Desglose de Componentes de Evaluación de la Parte Teórica */}
+                <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 text-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-slate-800 uppercase text-[11px] tracking-wide">
+                      Desglose de Calificaciones de la Parte Teórica (EIND-101-TEO)
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500 font-bold">
+                      Referencia académica de demostración
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="bg-white p-3 rounded-lg border border-slate-200 text-center shadow-2xs">
+                      <span className="text-[9px] font-bold text-slate-400 uppercase block">NPA (20%)</span>
+                      <span className="text-sm font-black font-mono text-slate-800 block mt-1">{officialGradeData.npa !== null ? officialGradeData.npa : "NR"}</span>
+                      <span className="text-[8px] text-slate-400 font-medium block">Participación / Informes</span>
+                    </div>
+                    <div className="bg-white p-3 rounded-lg border border-slate-200 text-center shadow-2xs">
+                      <span className="text-[9px] font-bold text-slate-400 uppercase block">PC1 (20%)</span>
+                      <span className="text-sm font-black font-mono text-slate-800 block mt-1">{officialGradeData.pc1 !== null ? officialGradeData.pc1 : "NR"}</span>
+                      <span className="text-[8px] text-slate-400 font-medium block">Práctica Calificada 1</span>
+                    </div>
+                    <div className="bg-white p-3 rounded-lg border border-slate-200 text-center shadow-2xs">
+                      <span className="text-[9px] font-bold text-slate-400 uppercase block">PC2 (20%)</span>
+                      <span className="text-sm font-black font-mono text-slate-800 block mt-1">{officialGradeData.pc2 !== null ? officialGradeData.pc2 : "NR"}</span>
+                      <span className="text-[8px] text-slate-400 font-medium block">Práctica Calificada 2</span>
+                    </div>
+                    <div className="bg-white p-3 rounded-lg border border-slate-200 text-center shadow-2xs">
+                      <span className="text-[9px] font-bold text-slate-400 uppercase block">EX_FINAL (40%)</span>
+                      <span className="text-sm font-black font-mono text-slate-800 block mt-1">{officialGradeData.exFinal !== null ? officialGradeData.exFinal : "NR"}</span>
+                      <span className="text-[8px] text-slate-400 font-medium block">Examen Final Modular</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Matriz Semestral */}
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs">
                   <span className="font-extrabold text-slate-800 block mb-3 uppercase text-[10.5px] tracking-wide">
                     Matriz Semestral de Trabajos y Evaluaciones Continuas
                   </span>
@@ -1049,7 +1381,7 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                       const hasGrade = finalGrade !== null;
 
                       return (
-                        <div key={w} className="bg-white p-2.5 rounded border border-slate-200 flex flex-col items-center justify-between">
+                        <div key={w} className="bg-white p-2.5 rounded border border-slate-200 flex flex-col items-center justify-between shadow-2xs">
                           <span className="text-[9.5px] text-slate-400 font-bold">Sem {w}</span>
                           <span className={`text-[11.5px] font-mono font-black mt-1 ${hasGrade ? "text-[#800521]" : "text-slate-400"}`}>
                             {hasGrade ? finalGrade : "NR"}
@@ -1101,7 +1433,7 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                 {selectedClassWeekOption === "asistencia" && (() => {
                   if (attendanceLoading) return <p role="status" className="p-4 text-xs font-bold text-slate-500">Cargando registros de asistencia...</p>;
                   if (attendanceError) return <p role="alert" className="p-4 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl">{attendanceError}</p>;
-                  
+
                   const targetCourseIds = selectedComponent
                     ? [selectedComponent.dbCourseId, selectedComponent.code, selectedComponent.id]
                     : (activeCourse.attendanceCourseIds || [activeCourse.id, activeCourse.code, activeCourseDbId]);
@@ -1115,7 +1447,7 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                       (selectedComponent?.id === "teo" && (cId.toLowerCase().includes("teo") || (record as any).sessionType === "Teoría")) ||
                       (selectedComponent?.id === "tal" && (cId.toLowerCase().includes("tal") || (record as any).sessionType === "Taller")) ||
                       (selectedComponent?.id === "lab" && (cId.toLowerCase().includes("lab") || (record as any).sessionType === "Laboratorio"));
-                    
+
                     if (!matchCourse) return false;
                     return record.statusMap && record.statusMap[studentDni] !== undefined;
                   });
@@ -1216,50 +1548,96 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                 {selectedClassWeekOption === "materiales" && (() => {
                   const mats = filteredDBMaterials;
                   return (
-                    <div className="space-y-3">
-                      <div className="bg-amber-50 text-amber-900 border border-amber-100 p-3 rounded-lg text-[11px] font-bold flex items-center gap-2">
-                        <BookOpen className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                    <div className="space-y-4">
+                      <div className="bg-amber-50 text-amber-900 border border-amber-200/80 p-3.5 rounded-xl text-xs font-bold flex items-center gap-2.5 shadow-3xs">
+                        <BookOpen className="w-4 h-4 text-amber-700 shrink-0" />
                         <span>Recursos académicos oficiales para la sesión académica de la <strong>Semana {selectedClassWeek}</strong>.</span>
                       </div>
-                      {mats.length === 0 && <p className="rounded-lg border p-4 text-sm text-slate-500">El docente aún no ha publicado materiales para esta semana.</p>}
-                      {mats.map((m: any) => {
-                        const fileExtension = m.fileName.split('.').pop()?.toUpperCase() || "PDF";
-                        return (
-                          <div key={m.id} className="p-3.5 bg-slate-50 hover:bg-slate-100 border border-slate-150 rounded-xl flex items-center justify-between gap-4 transition-all">
-                            <div className="flex items-center gap-3">
-                              <span className="p-2 bg-red-50 text-[#800521] border border-red-100 rounded-md font-mono font-black text-[10px]">
-                                {fileExtension}
-                              </span>
-                              <div>
-                                <span className="text-xs font-black text-slate-800 block">{m.title}</span>
-                                <span className="text-[10px] text-slate-400 font-bold block mt-0.5">Archivo: <span className="font-mono text-blue-600 underline">{m.fileName}</span></span>
-                              </div>
-                            </div>
-                            {m.storedFileName ? (
-                              <a
-                                href={courseFileUrl('materials', m.id)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="bg-[#800521]/10 hover:bg-[#800521] text-[#800521] hover:text-white px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition-all inline-flex items-center"
-                              >
-                                Descargar
-                              </a>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setToastNotice({
-                                  id: Date.now(),
-                                  message: `El archivo ${m.fileName} no está alojado en el servidor institucional.`,
-                                  kind: "info",
-                                })}
-                                className="bg-slate-100 hover:bg-slate-200 text-slate-500 px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase transition-all"
-                              >
-                                No disponible
-                              </button>
-                            )}
+
+                      {mats.length === 0 ? (
+                        <div className="p-10 text-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/60 flex flex-col items-center justify-center space-y-2">
+                          <div className="w-12 h-12 rounded-2xl bg-[#800521]/10 text-[#800521] border border-[#800521]/20 flex items-center justify-center mb-1 shadow-3xs">
+                            <BookOpen className="w-6 h-6" />
                           </div>
-                        );
-                      })}
+                          <h4 className="text-xs font-black text-slate-800 uppercase tracking-tight">
+                            Sin Materiales Publicados en Semana {selectedClassWeek}
+                          </h4>
+                          <p className="text-xs text-slate-400 font-medium max-w-sm">
+                            El docente a cargo aún no ha publicado diapositivas, separatas o guías teóricas para esta semana.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {mats.map((m: any) => {
+                            const fileExt = (m.fileName || "").split('.').pop()?.toUpperCase() || "PDF";
+                            const fileUrl = courseFileUrl('materials', m.id);
+                            const isPdf = fileExt === "PDF";
+                            return (
+                              <div key={m.id} className="p-4 bg-white hover:bg-slate-50/80 border border-slate-200 rounded-2xl flex flex-wrap items-center justify-between gap-4 transition-all shadow-3xs">
+                                <div className="flex items-center gap-3.5 min-w-0">
+                                  <div className="w-10 h-10 rounded-xl bg-red-50 text-[#800521] border border-red-200 flex items-center justify-center font-black font-mono text-[11px] shrink-0 shadow-3xs">
+                                    {fileExt}
+                                  </div>
+                                  <div className="min-w-0 text-left">
+                                    <span className="text-xs font-black text-slate-900 block truncate" title={m.title}>
+                                      {m.title}
+                                    </span>
+                                    <span className="text-[11px] text-slate-400 font-mono font-semibold block mt-0.5 truncate max-w-md">
+                                      {m.fileName}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {isPdf && m.storedFileName && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setPdfModal({
+                                          url: fileUrl,
+                                          title: "Material Didáctico Oficial",
+                                          fileName: m.fileName
+                                        });
+                                      }}
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-[#800521] border border-slate-200 rounded-xl text-xs font-bold shadow-3xs transition-all cursor-pointer active:scale-95"
+                                      title="Ver material en visor modal"
+                                    >
+                                      <Eye className="w-3.5 h-3.5 text-[#800521]" />
+                                      <span>Ver Documento</span>
+                                    </button>
+                                  )}
+
+                                  {m.storedFileName ? (
+                                    <a
+                                      href={fileUrl}
+                                      download={m.fileName}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#800521] hover:bg-[#66041a] text-white rounded-xl text-xs font-bold shadow-3xs transition-all cursor-pointer active:scale-95"
+                                      title="Descargar material"
+                                    >
+                                      <Download className="w-3.5 h-3.5 text-amber-300" />
+                                      <span>Descargar</span>
+                                    </a>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setToastNotice({
+                                        id: Date.now(),
+                                        message: `El archivo ${m.fileName} no está disponible actualmente en el servidor.`,
+                                        kind: "info",
+                                      })}
+                                      className="bg-slate-100 text-slate-400 px-3 py-1.5 rounded-xl text-xs font-bold uppercase transition-all cursor-not-allowed"
+                                    >
+                                      No disponible
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   );
                 })()}
@@ -1289,11 +1667,11 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                         const timing = getSubmissionTiming(prevSub?.submitDate, asg.dueDate);
 
                         const guideFileName = asg.attachmentName || asg.attachment;
-                        const guideUrl = asg.contentBase64 
-                          ? `data:${asg.mimeType || 'application/pdf'};base64,${asg.contentBase64}` 
+                        const guideUrl = asg.contentBase64
+                          ? `data:${asg.mimeType || 'application/pdf'};base64,${asg.contentBase64}`
                           : courseFileUrl('assignments', asg.id);
 
-                        const studentFileUrl = prevSub?.fileBase64 
+                        const studentFileUrl = prevSub?.fileBase64
                           ? `data:${prevSub.mimeType || 'application/pdf'};base64,${prevSub.fileBase64}`
                           : '#';
 
@@ -1401,11 +1779,10 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                                     </div>
 
                                     {/* Indicador de Antelación / Puntualidad */}
-                                    <div className={`px-2.5 py-1 rounded-lg text-xs font-bold border flex items-center gap-1.5 font-mono ${
-                                      timing.isEarly 
-                                        ? "bg-emerald-100 text-emerald-900 border-emerald-300" 
-                                        : "bg-amber-100 text-amber-900 border-amber-300"
-                                    }`}>
+                                    <div className={`px-2.5 py-1 rounded-lg text-xs font-bold border flex items-center gap-1.5 font-mono ${timing.isEarly
+                                      ? "bg-emerald-100 text-emerald-900 border-emerald-300"
+                                      : "bg-amber-100 text-amber-900 border-amber-300"
+                                      }`}>
                                       <Clock className="w-3.5 h-3.5" />
                                       <span>{timing.text}</span>
                                     </div>
@@ -1502,14 +1879,7 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                                       )}
                                     </div>
                                   ) : (
-                                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                                      <div className="flex items-center gap-2">
-                                        <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse" />
-                                        <span className="text-xs font-bold text-amber-800">
-                                          Esperando revisión y calificación del docente
-                                        </span>
-                                      </div>
-
+                                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                                       {/* Botones para Editar y Eliminar Entrega */}
                                       <div className="flex items-center gap-2">
                                         <button
@@ -1654,10 +2024,10 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                                     >
                                       <Upload className="w-4 h-4 text-amber-300" />
                                       <span>
-                                        {taskSubmitting[asg.id] 
-                                          ? "Enviando..." 
-                                          : isEditingThis 
-                                            ? "Guardar Cambios de Entrega" 
+                                        {taskSubmitting[asg.id]
+                                          ? "Enviando..."
+                                          : isEditingThis
+                                            ? "Guardar Cambios de Entrega"
                                             : "Entregar Tarea Evaluativa"}
                                       </span>
                                     </button>
@@ -1673,12 +2043,24 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                 })()}
 
                 {selectedClassWeekOption === "evaluaciones" && (() => {
-                  const weekAsgs = filteredDBAssignments;
-                  const currentAsg = weekAsgs[0];
-                  const sub = currentAsg?.submissions?.find((s: any) => s.studentDni === studentDni);
-                  const submissionFile = currentAsg ? (simulationHWFiles[currentAsg.id] || sub?.fileName) : undefined;
-                  
-                  if (!currentAsg) {
+                  const weekEvaluations = assignments.filter((a) => {
+                    if (a.kind !== "assessment") return false;
+                    if (a.title.startsWith("[Planilla] ")) return false;
+                    const weekMatches = a.title.includes(`[Semana ${selectedClassWeek}]`) || a.title.includes(`Semana ${selectedClassWeek}`);
+                    if (!weekMatches) return false;
+                    if (selectedComponent) {
+                      return a.courseId === selectedComponent.dbCourseId ||
+                        a.courseId === selectedComponent.code ||
+                        a.courseId === selectedComponent.id ||
+                        (activeCourse && (a.courseId === activeCourse.id || a.courseId === activeCourseDbId)) ||
+                        (selectedComponent.id === "teo" && (a.courseId.includes("teo") || a.title.toLowerCase().includes("teor"))) ||
+                        (selectedComponent.id === "tal" && (a.courseId.includes("tal") || a.title.toLowerCase().includes("taller"))) ||
+                        (selectedComponent.id === "lab" && (a.courseId.includes("lab") || a.title.toLowerCase().includes("lab")));
+                    }
+                    return !activeCourse ? true : (activeCourse.attendanceCourseIds?.includes(a.courseId) || a.courseId === activeCourse.id || a.courseId === activeCourseDbId);
+                  });
+
+                  if (weekEvaluations.length === 0) {
                     return (
                       <div className="text-center py-12 px-4 border border-dashed border-slate-200 rounded-xl bg-slate-50/50 space-y-2 font-sans">
                         <Award className="w-8 h-8 text-slate-300 mx-auto" />
@@ -1690,58 +2072,161 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                     );
                   }
 
+                  const activeSchedule = selectedComponent?.schedule || activeCourse?.schedule || "Lunes 08:00 AM - 10:00 AM";
+                  const activeClassroom = selectedComponent?.classroom || activeCourse?.classroom || "Aula 101 - Pabellón A";
+                  const activeTeacher = selectedComponent?.teacher || activeCourse?.teacherName || "Manuel Ramos Salazar";
+
                   return (
-                    <div className="space-y-4 font-sans">
-                      <div className="p-4 bg-slate-50 border border-slate-100 rounded-xl space-y-3">
-                        <span className="text-[9.5px] text-[#800521] font-black uppercase tracking-wider block font-display">
-                          Puntajes y Criterios Recibidos
-                        </span>
-                        
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                          <div className="bg-white p-3 rounded-lg border border-slate-150 space-y-1 text-left">
-                            <span className="text-slate-400 font-bold text-[10px] block">Criterio Semanal</span>
-                            <span className="text-slate-850 font-black block text-xs">Evaluación Técnica de Laboratorios</span>
-                            <div className="flex items-center gap-1 text-[10px] font-bold text-[#800521]">
-                              <span>Ponderación:</span>
-                              <span>10%</span>
-                            </div>
-                          </div>
+                    <div className="space-y-6 font-sans text-left">
+                      {weekEvaluations.map((ev) => {
+                        const sub = ev.submissions?.find((s: any) => s.studentDni === studentDni);
+                        const hasGrade = sub && sub.grade !== undefined;
+                        const isApproved = hasGrade && Number(sub.grade) >= 12.5;
 
-                          <div className="bg-white p-3 rounded-lg border border-slate-150 flex flex-col justify-between text-left">
-                            <span className="text-slate-400 font-bold text-[10px] block">Registro de Asistencia</span>
-                            <div className="flex items-center gap-2 mt-1">
-                              <span className="h-2 w-2 rounded-full bg-emerald-500 block animate-pulse" />
-                              <span className="text-emerald-800 font-black text-xs uppercase">Presente</span>
-                            </div>
-                          </div>
-                        </div>
+                        // Clean title stripping [Semana X]
+                        const cleanTitle = ev.title.replace(/\[Semana\s*\d+\]\s*/i, "").trim();
+                        const isPresencial = ev.modality !== "virtual";
+                        const isOfficialMilestone = !!ev.curricularComponent || /PC1|PC2|EX|FINAL|PARCIAL/i.test(ev.title);
 
-                        <div className="bg-white rounded-lg p-3 border border-slate-100 text-xs text-slate-700 space-y-2 text-left">
-                          <span className="font-extrabold text-[10.5px] text-slate-850 block">Nota del Trabajo Evaluativo de la Semana</span>
-                          {submissionFile ? (
-                            <div className="flex justify-between items-center bg-slate-50/60 p-2 rounded border border-slate-100">
-                              <div>
-                                <span className="font-bold text-slate-800 block text-[11px]">{weekAsgs[0]?.title}</span>
-                                <span className="text-[9px] text-slate-450 block font-mono">Entregable: {submissionFile}</span>
+                        return (
+                          <div
+                            key={ev.id}
+                            className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs hover:shadow-md transition-all space-y-0"
+                          >
+                            {/* Header de la Evaluación */}
+                            <div className="p-5 bg-gradient-to-r from-rose-50/70 via-white to-slate-50/50 border-b border-rose-100/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[9.5px] font-black text-[#800521] bg-rose-100/80 border border-rose-200 px-2.5 py-0.5 rounded uppercase font-mono tracking-wider">
+                                    SEMANA {selectedClassWeek} • EVALUACIÓN
+                                  </span>
+                                  {isPresencial ? (
+                                    <span className="text-[9.5px] font-black text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded uppercase tracking-wide">
+                                      MODALIDAD: PRESENCIAL
+                                    </span>
+                                  ) : (
+                                    <span className="text-[9.5px] font-black text-blue-800 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded uppercase tracking-wide">
+                                      MODALIDAD: VIRTUAL
+                                    </span>
+                                  )}
+                                  {isOfficialMilestone && (
+                                    <span className="text-[9.5px] font-black text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded uppercase tracking-wide">
+                                      HITO CURRICULAR (20%)
+                                    </span>
+                                  )}
+                                </div>
+                                <h3 className="text-base font-black text-slate-900 uppercase tracking-tight">
+                                  {cleanTitle}
+                                </h3>
                               </div>
-                              {sub?.grade !== undefined ? (
-                                <span className="font-mono font-black text-xs text-emerald-800 bg-emerald-50 px-2 py-1 rounded border border-emerald-100">
-                                  {sub.grade} / 20
-                                </span>
-                              ) : (
-                                <span className="font-bold text-[10px] text-slate-800 bg-amber-400 px-2.5 py-0.5 rounded uppercase">
-                                  En Revisión
-                                </span>
-                              )}
+
+                              <div>
+                                {hasGrade ? (
+                                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                    <span>Calificado en Acta</span>
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
+                                    <Clock className="w-3.5 h-3.5 text-amber-600" />
+                                    <span>Pendiente de Calificación</span>
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                          ) : (
-                            <div className="text-center p-3 text-slate-450 font-semibold italic text-[11px] flex items-center justify-center gap-1.5">
-                              <AlertCircle className="w-3.5 h-3.5 text-slate-400" />
-                              <span>Aún no registra entrega de trabajo para esta semana.</span>
+
+                            {/* Aviso de Programación del Examen (Horario, Aula, Presencial) */}
+                            <div className="p-5 space-y-4">
+                              <div className="bg-slate-50/80 border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                                <div className="space-y-1">
+                                  <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">
+                                    HORARIO Y SEDE DE APLICACIÓN:
+                                  </span>
+                                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-800">
+                                    <span className="flex items-center gap-1.5 text-[#800521]">
+                                      <Calendar className="w-3.5 h-3.5" />
+                                      {activeSchedule}
+                                    </span>
+                                    <span>•</span>
+                                    <span className="flex items-center gap-1.5 text-slate-700">
+                                      <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                                      {activeClassroom}
+                                    </span>
+                                    <span>•</span>
+                                    <span className="text-slate-500 font-medium">
+                                      Docente: {activeTeacher}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {isPresencial && (
+                                  <div className="text-[11px] font-bold text-rose-900 bg-rose-50/80 border border-rose-200/70 px-3 py-2 rounded-lg max-w-md">
+                                    Examen Presencial en el aula y fecha programadas para esta semana lectiva. Debe asistir con puntualidad.
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Panel de Resultado del Estudiante */}
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+                                {/* Columna 1: Nota Oficial */}
+                                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-left">
+                                  <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">
+                                    CALIFICACIÓN OFICIAL (0 - 20):
+                                  </span>
+                                  {hasGrade ? (
+                                    <div className="flex items-baseline gap-2">
+                                      <span className={`text-3xl font-black font-mono ${isApproved ? "text-emerald-700" : "text-rose-700"}`}>
+                                        {Number(sub.grade).toFixed(1)}
+                                      </span>
+                                      <span className="text-xs font-bold text-slate-400 font-mono">/ 20</span>
+                                      <span className={`text-[10px] font-black px-2 py-0.5 rounded border uppercase ml-auto ${isApproved ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-rose-50 text-rose-700 border-rose-200"
+                                        }`}>
+                                        {isApproved ? "Aprobado" : "Desaprobado"}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <div className="py-2">
+                                      <span className="text-xs font-black text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-lg inline-block uppercase">
+                                        Sin nota registrada
+                                      </span>
+                                      <p className="text-[10.5px] text-slate-400 font-medium mt-1.5">
+                                        El docente registrará la nota con su firma PIN al culminar la evaluación.
+                                      </p>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Columna 2 y 3: Observación / Retroalimentación del Docente */}
+                                <div className="md:col-span-2 bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-left">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">
+                                      OBSERVACIÓN Y RETROALIMENTACIÓN DOCENTE:
+                                    </span>
+                                    {sub?.verifiedAt && (
+                                      <span className="text-[9.5px] font-mono text-slate-400 font-bold">
+                                        Firmado el: {new Date(sub.verifiedAt).toLocaleDateString()}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {sub?.feedback ? (
+                                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
+                                      <p className="text-xs text-slate-800 font-medium italic leading-relaxed">
+                                        "{sub.feedback}"
+                                      </p>
+                                    </div>
+                                  ) : (
+                                    <div className="py-2.5">
+                                      <p className="text-[11px] text-slate-400 italic">
+                                        Aún no se ha registrado observación ni retroalimentación por parte del docente.
+                                      </p>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
                             </div>
-                          )}
-                        </div>
-                      </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })()}
@@ -1781,9 +2266,8 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                               <FileText className="w-4 h-4 text-slate-450" />
                               <span className="text-xs font-mono font-bold text-slate-700">{submissionFile}</span>
                             </div>
-                            <span className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${
-                              sub?.grade !== undefined ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-yellow-100 text-yellow-850"
-                            }`}>
+                            <span className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${sub?.grade !== undefined ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-yellow-100 text-yellow-850"
+                              }`}>
                               {sub?.grade !== undefined ? "Calificado" : "Entregado"}
                             </span>
                           </div>
@@ -1836,13 +2320,13 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
 
       {/* Visor Modal de PDF Oficial (Guías y Entregables) */}
       {pdfModal && typeof document !== "undefined" && createPortal(
-        <div 
+        <div
           className="fixed inset-0 z-[99999] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
           onClick={(e) => {
             if (e.target === e.currentTarget) setPdfModal(null);
           }}
         >
-          <div 
+          <div
             className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col h-[85vh] overflow-hidden my-auto animate-in zoom-in-95 duration-200 text-left"
             onClick={(e) => e.stopPropagation()}
           >
@@ -1862,7 +2346,16 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <button 
+                <button
+                  type="button"
+                  onClick={() => window.open(resolvedPdfBlobUrl || pdfModal.url, "_blank")}
+                  className="bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+                  title="Abrir en pestaña nueva"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-amber-300" />
+                  <span className="hidden sm:inline">Pestaña Externa</span>
+                </button>
+                <button
                   onClick={() => setPdfModal(null)}
                   className="text-white/80 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
                   title="Cerrar visor"
@@ -1872,10 +2365,16 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
               </div>
             </div>
 
-            {/* Cuerpo del Visor con iframe embebido */}
-            <div className="flex-1 p-2 bg-slate-100 flex flex-col overflow-hidden">
+            {/* Cuerpo del Visor con iframe embebido y fallback reactivo */}
+            <div className="flex-1 p-2 bg-slate-100 flex flex-col overflow-hidden relative">
+              {pdfLoading && (
+                <div className="absolute inset-0 z-10 bg-white/80 backdrop-blur-2xs flex flex-col items-center justify-center space-y-3">
+                  <div className="w-8 h-8 border-3 border-[#800521] border-t-transparent rounded-full animate-spin" />
+                  <span className="text-xs font-bold text-slate-700">Cargando documento institucional...</span>
+                </div>
+              )}
               <iframe
-                src={pdfModal.url}
+                src={resolvedPdfBlobUrl || pdfModal.url}
                 title={pdfModal.fileName}
                 className="w-full flex-1 rounded-xl border border-slate-300 bg-white"
               />

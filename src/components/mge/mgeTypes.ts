@@ -1,4 +1,4 @@
-import { ProgramId } from "../../types";
+import { CycleStatus, ProgramId } from "../../types";
 
 export type MgeSubTab =
   | "estudiantes"
@@ -69,4 +69,5 @@ export interface ProcessedStudent {
   programId: string;
   shift: string;
   paymentStatus: string;
+  cycleStatuses?: CycleStatus[];
 }

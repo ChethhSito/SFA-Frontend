@@ -105,6 +105,7 @@ export interface StudentPersonalData {
   emergencyName: string;
   emergencyPhone: string;
   emergencyRelation: string;
+  cycleStatuses?: CycleStatus[];
 }
 
 export interface AcademicProgram {
@@ -131,6 +132,7 @@ export interface Enrollment {
   paymentVoucherUrl?: string;
   paymentVoucherFileName?: string;
   paymentObservations?: string;
+  paymentAmount?: number;
   updatedAt?: string;
   shift?: "Mañana" | "Tarde" | "Noche";
   groupId?: string;
@@ -158,6 +160,11 @@ export interface Course {
   studentCount?: number;
   description?: string;
   cycle?: string | number;
+  referenceCycle?: number;
+  period?: string;
+  isGradesClosed?: boolean;
+  closedByTeacherDni?: string;
+  closedAt?: string;
 }
 
 export interface CourseMaterial {
@@ -174,12 +181,15 @@ export interface CourseMaterial {
 
 export interface CourseAssignment {
   kind?: "assignment" | "assessment";
+  modality?: "presencial" | "virtual";
+  curricularComponent?: string;
   attachment?: string;
   attachmentName?: string;
   rubric?: string;
   contentBase64?: string;
   mimeType?: string;
   storedFileName?: string;
+  weekNumber?: number;
   id: string;
   courseId: string;
   title: string;
@@ -255,6 +265,7 @@ export interface Teacher {
   name: string;
   lastName: string;
   email: string;
+  phone?: string;
   specialty: string;
   specialties?: string[];
   careerId?: string;

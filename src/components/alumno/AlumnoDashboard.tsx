@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { 
-  User, FileText, Calendar, BookOpen, Clock, Award, HelpCircle, Building, ClipboardList
+import {
+  User, FileText, Calendar, BookOpen, Clock, Award, HelpCircle, Building, ClipboardList, ArrowLeft,
+  ChevronLeft, ChevronRight
 } from "lucide-react";
 import { Enrollment, StudentPersonalData, Course, CourseMaterial, CourseAssignment, CycleStatus, AttendanceRecord, Graduation, CourseEvaluation } from "../../types";
 import { useAcademicCatalog } from "../../context/AcademicCatalogContext";
 import { motion, AnimatePresence } from "motion/react";
 import Sidebar from "../ui/Sidebar";
+import SidebarCursoAlumno from "./SidebarCursoAlumno";
 import Toast, { ToastNotice } from "../ui/Toast";
 
 import { WelcomeTab } from "./tabs/WelcomeTab";
@@ -20,6 +22,7 @@ import { ProceduresTab } from "./tabs/ProceduresTab";
 import GuidesLibrary from "../shared/GuidesLibrary";
 import AcademicCalendarBoard from "../shared/AcademicCalendarBoard";
 import { fetchMpaCollections } from "../../services/mpaApi";
+import { getCourseFormula } from "../../constants/courseFormulas";
 
 interface AlumnoDashboardProps {
   studentDni: string;
@@ -63,12 +66,18 @@ export default function AlumnoDashboard({
   onGoToPortal
 }: AlumnoDashboardProps) {
   const { programs: ACADEMIC_PROGRAMS, courses: catalogCourses } = useAcademicCatalog();
-  const [activeTab, setActiveTab] = useState<"welcome" | "profile" | "classes" | "schedule" | "attendance" | "closure" | "notas" | "secretaria" | "guias" | "calendar" | "enrollment">("welcome");
-  
+  const [activeTab, setActiveTab] = useState<"welcome" | "profile" | "classes" | "schedule" | "attendance" | "closure" | "notas" | "secretaria" | "guias" | "calendar" | "enrollment">(() => {
+    if (typeof window !== "undefined") {
+      const saved = sessionStorage.getItem("sfa_alumno_active_tab");
+      if (saved) return saved as any;
+    }
+    return "welcome";
+  });
+
   // Profile edit form fields
   const [profileForm, setProfileForm] = useState<StudentPersonalData>({ ...personalData });
   const [profileSavedMsg, setProfileSavedMsg] = useState("");
-  
+
   // Outstanding billing simulation state (el alumno matriculado tiene su matrícula pagada y sin deuda)
   const isEnrolledAndPaid = enrollment.academicStatus === "MATRICULADO" || (enrollment.paymentStatus as string) === "Validado" || (enrollment.paymentStatus as string) === "Pagado" || (enrollment.paymentStatus as string) === "PAGADO";
   const [isPaidInvoice, setIsPaidInvoice] = useState(isEnrolledAndPaid);
@@ -81,13 +90,24 @@ export default function AlumnoDashboard({
     }
   }, [enrollment]);
 
+  const [, setStorageSync] = useState(0);
+  useEffect(() => {
+    const handleSync = () => setStorageSync((v) => v + 1);
+    window.addEventListener("storage", handleSync);
+    window.addEventListener("focus", handleSync);
+    return () => {
+      window.removeEventListener("storage", handleSync);
+      window.removeEventListener("focus", handleSync);
+    };
+  }, []);
+
   // Sub-tab selection inside Profile View (Carga de Documentos / Historial de Pagos / Datos Académicos)
   const [profileInnerTab, setProfileInnerTab] = useState<"docs" | "payments" | "academic">("docs");
 
   // State members for interactive Consulta Académica multi-sidebar view
   const [selectedQueryCycle, setSelectedQueryCycle] = useState<"I" | "II" | "III" | "IV" | "V" | "VI">("I");
   const [simulatedGrades, setSimulatedGrades] = useState<Record<string, number>>({});
-  
+
   // Custom states for Image 1 and Image 2 High Fidelity replication
   const [expandedAttendanceCourse, setExpandedAttendanceCourse] = useState<string | null>("redes");
   const [selectedAcademicOption, setSelectedAcademicOption] = useState<string>("plan_curricular");
@@ -95,14 +115,56 @@ export default function AlumnoDashboard({
   const [selectedPlan, setSelectedPlan] = useState<string>("52");
   const [selectedQueryPeriod, setSelectedQueryPeriod] = useState<string>("2027-I");
   const [selectedAttendanceSemester, setSelectedAttendanceSemester] = useState<string>("2027-I");
-  const [selectedCourseDetail, setSelectedCourseDetail] = useState<string>("");
+  const [selectedCourseDetail, setSelectedCourseDetail] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return sessionStorage.getItem("sfa_alumno_course_detail") || "";
+    }
+    return "";
+  });
+
+  // Desktop sidebars collapsible states (toggle in the center/middle border)
+  const [isMainSidebarCollapsed, setIsMainSidebarCollapsed] = useState(false);
+  const [isCourseSidebarCollapsed, setIsCourseSidebarCollapsed] = useState(false);
+  const [activeCourseComponentId, setActiveCourseComponentId] = useState<string | null>(() => {
+    if (typeof window !== "undefined") {
+      const saved = sessionStorage.getItem("sfa_alumno_course_comp_id");
+      if (saved && saved !== "null" && saved !== "undefined") return saved;
+    }
+    return null;
+  });
 
   // Aula Virtual substates
-  const [activeCourseSection, setActiveCourseSection] = useState<"general" | "horarios" | "week" | "cierre">("general");
-  const [selectedClassWeek, setSelectedClassWeek] = useState<number>(1);
-  const [selectedClassWeekOption, setSelectedClassWeekOption] = useState<"asistencia" | "materiales" | "tareas" | "evaluaciones" | "observaciones" | "evidencias">("materiales");
+  const [activeCourseSection, setActiveCourseSection] = useState<"general" | "horarios" | "week" | "cierre">(() => {
+    if (typeof window !== "undefined") {
+      return (sessionStorage.getItem("sfa_alumno_course_section") as any) || "general";
+    }
+    return "general";
+  });
+  const [selectedClassWeek, setSelectedClassWeek] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      return Number(sessionStorage.getItem("sfa_alumno_class_week")) || 1;
+    }
+    return 1;
+  });
+  const [selectedClassWeekOption, setSelectedClassWeekOption] = useState<"asistencia" | "materiales" | "tareas" | "evaluaciones" | "observaciones" | "evidencias">(() => {
+    if (typeof window !== "undefined") {
+      return (sessionStorage.getItem("sfa_alumno_week_option") as any) || "materiales";
+    }
+    return "materiales";
+  });
   const [simulationHWFiles, setSimulationHWFiles] = useState<Record<string, string>>({});
   const [expandedStudentWeeks, setExpandedStudentWeeks] = useState<Record<number, boolean>>({ 1: true });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("sfa_alumno_active_tab", activeTab);
+      if (selectedCourseDetail) sessionStorage.setItem("sfa_alumno_course_detail", selectedCourseDetail);
+      if (activeCourseComponentId) sessionStorage.setItem("sfa_alumno_course_comp_id", activeCourseComponentId);
+      sessionStorage.setItem("sfa_alumno_course_section", activeCourseSection);
+      sessionStorage.setItem("sfa_alumno_class_week", String(selectedClassWeek));
+      sessionStorage.setItem("sfa_alumno_week_option", selectedClassWeekOption);
+    } catch { }
+  }, [activeTab, selectedCourseDetail, activeCourseComponentId, activeCourseSection, selectedClassWeek, selectedClassWeekOption]);
 
   // Academic advisory mailbox simulation
   const [advisorConsultText, setAdvisorConsultText] = useState("");
@@ -150,7 +212,7 @@ export default function AlumnoDashboard({
     onUpdateEnrollment(updated);
     try {
       localStorage.setItem(`sfa_doc_status_${studentDni}`, JSON.stringify(updatedDocs));
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const [toastNotice, setToastNotice] = useState<ToastNotice | null>(null);
@@ -202,10 +264,12 @@ export default function AlumnoDashboard({
     let current = true;
     fetchMpaCollections().then((data) => {
       if (!current) return;
-      setMpaPlanningData({ tasks: data.tasks, courses: data.courses, schedules: data.schedules,
+      setMpaPlanningData({
+        tasks: data.tasks, courses: data.courses, schedules: data.schedules,
         groups: data.groups, teachers: data.teachers, classrooms: data.classrooms,
         periods: data.periods, shifts: data.shifts,
-        curriculum: data.curriculum, curriculumVersions: data.curriculum_versions });
+        curriculum: data.curriculum, curriculumVersions: data.curriculum_versions
+      });
     }).catch((error) => console.error("Error loading MPA data from local API:", error));
     return () => { current = false; };
   }, []);
@@ -337,7 +401,7 @@ export default function AlumnoDashboard({
   // Map student shift and career to find their registered group in MPA
   const studentGroup = useMemo(() => {
     if (enrollment.groupId) {
-      const found = mpaPlanningData.groups.find((g: any) => 
+      const found = mpaPlanningData.groups.find((g: any) =>
         g.id === enrollment.groupId ||
         (enrollment.groupId.includes("ele") && g.id.includes("electronica")) ||
         (enrollment.groupId.includes("con") && g.id.includes("contabilidad"))
@@ -378,12 +442,12 @@ export default function AlumnoDashboard({
     if (studentTasks.length === 0) return [];
 
     const uniqueCourseIds = Array.from(new Set(studentTasks.map((t: any) => t.courseId)));
-    
+
     return uniqueCourseIds.map((courseId: any) => {
       const courseObj = mpaPlanningData.courses.find((c: any) => c.id === courseId || c.code === courseId);
       const associatedTasks = studentTasks.filter((t: any) => t.courseId === courseId);
       const primaryTask = associatedTasks[0];
-      
+
       const teacherObj = mpaPlanningData.teachers.find((t: any) => t.dni === primaryTask?.teacherDni);
       const classroomObj = mpaPlanningData.classrooms.find((c: any) => c.id === primaryTask?.classroomId);
 
@@ -469,7 +533,7 @@ export default function AlumnoDashboard({
         endDate: mpaPlanningData.periods?.find((p: any) => p.id === studentGroup?.periodId)?.endDate || "2027-07-30",
         studentCount: studentGroup?.capacity || 30,
         description: `Unidad didáctica curricular matriculada. Plan de estudios de la carrera técnica de ${enrollment.programId === "electronica" ? "Electricidad Industrial" : "Contabilidad"}.`,
-        formula: "NF = (EP1 * 0.20) + (TR1 * 0.15) + (EC1 * 0.15) + (PF1 * 0.50)",
+        formula: `NF = ${getCourseFormula(courseCode).expression}`,
         attendanceCourseIds: dynamicAttendanceIds
       };
     });
@@ -495,12 +559,12 @@ export default function AlumnoDashboard({
         endDate: mpaPlanningData.periods?.find((p: any) => p.id === studentGroup?.periodId)?.endDate || "2027-07-30",
         studentCount: studentGroup?.capacity || 30,
         description: `Unidad didáctica del Ciclo I correspondiente al plan de estudios oficial de ${enrollment.programId === "electronica" ? "Electricidad Industrial" : "Contabilidad"}.`,
-        formula: "NF = (EP1 * 0.20) + (TR1 * 0.15) + (EC1 * 0.15) + (PF1 * 0.50)"
+        formula: `NF = ${getCourseFormula(c.code).expression}`
       }));
   }, [catalogCourses, enrollment.programId, enrollment.shift, studentGroup, mpaPlanningData.periods]);
 
   const studentCourses = enrollment.registeredCourses ? dynamicMpaCourses : dynamicMpaCourses.length > 0
-    ? dynamicMpaCourses 
+    ? dynamicMpaCourses
     : (ciclo1Courses.length > 0 ? ciclo1Courses : courses.filter((c: any) => c.careerId === enrollment.programId || c.career === currentProgram?.name));
 
   const enrichedCourses = studentCourses.map((c) => {
@@ -515,27 +579,190 @@ export default function AlumnoDashboard({
 
     let description = c.description || `Unidad didáctica del plan curricular para la carrera de ${currentProgram?.name || "Electricidad Industrial"}. Enfocada en desarrollar competencias profesionales esenciales del sector tecnológico nacional.`;
 
-    const formula = "Calificaciones registradas por evaluación";
+    const courseFormula = getCourseFormula(c.code);
+    const formula = `NF = ${courseFormula.expression}`;
     const relatedDbCourses = courses.filter((course) =>
       course.code === c.code ||
       course.code?.startsWith(`${c.code}-`) ||
       course.id === c.id ||
       (course as any)._id === c.id
     );
-    const relatedCourse = relatedDbCourses[0];
-    const evaluationsList = assignments.filter((assignment) => {
-      const matchIds = new Set<string>([c.id, c.code]);
-      relatedDbCourses.forEach((rc: any) => {
-        if (rc.id) matchIds.add(rc.id);
-        if (rc._id) matchIds.add(rc._id);
-        if (rc.code) matchIds.add(rc.code);
-      });
-      return matchIds.has(assignment.courseId);
-    }).map((assignment, index) => {
-      const submission = assignment.submissions.find((item) => item.studentDni === studentDni);
-      return { name: assignment.title, sub: assignment.description, prefix: `EV${index + 1}`,
-        weight: "Sin ponderación", grade: submission?.grade === undefined ? "NR" : submission.grade };
+
+    const matchIds = new Set<string>([c.id, c.code]);
+    relatedDbCourses.forEach((rc: any) => {
+      if (rc.id) matchIds.add(rc.id);
+      if (rc._id) matchIds.add(rc._id);
+      if (rc.code) matchIds.add(rc.code);
     });
+
+    const courseAssignments = assignments.filter((a) => matchIds.has(a.courseId));
+
+    // 1. Weekly formative homework / tasks (NPA - Nota de Participación y Actividades Continuas)
+    // Weekly reports and workshop tasks across weeks that accumulate and average into the NPA
+    const weeklyTasks = courseAssignments
+      .filter((a) =>
+        !a.title.startsWith("[Planilla] ") &&
+        a.kind !== "assessment" &&
+        !a.curricularComponent
+      )
+      .map((assignment, index) => {
+        const submission = assignment.submissions.find((item) => item.studentDni === studentDni);
+        const grade = submission?.grade;
+        return {
+          id: assignment.id || `task-${index}`,
+          name: assignment.title,
+          sub: assignment.description || "Evidencia y reporte técnico de sesión semanal",
+          prefix: `SEM ${index + 1}`,
+          category: "Actividad Semanal / NPA",
+          dueDate: assignment.dueDate,
+          feedback: submission?.feedback || "",
+          grade: grade === undefined ? "NR" : grade,
+          hasSubmitted: !!submission,
+          isGraded: typeof grade === "number",
+          isCurricular: false
+        };
+      });
+
+    // NPA average: arithmetic mean of graded weekly tasks
+    const gradedTasks = weeklyTasks.filter((t) => typeof t.grade === "number");
+    const npaAverage = gradedTasks.length > 0
+      ? Math.round((gradedTasks.reduce((acc, t) => acc + (t.grade as number), 0) / gradedTasks.length) * 10) / 10
+      : null;
+
+    // Check if student has simulated cycle 1 completion from MGE
+    const simCourse = (() => {
+      try {
+        const rawSim = typeof window !== "undefined" ? (
+          localStorage.getItem(`sfa_simulated_cycle1_${studentDni}`) ||
+          localStorage.getItem("sfa_simulated_cycle1_74859612") ||
+          localStorage.getItem("sfa_simulated_cycle1")
+        ) : null;
+        if (rawSim) {
+          const simData = JSON.parse(rawSim);
+          const found = simData.courses?.find((sc: any) => sc.code === c.code || sc.name === c.name);
+          if (found) return found;
+        }
+        if (
+          (typeof window !== "undefined") && (
+            localStorage.getItem(`sfa_student_promoted_cycle2_${studentDni}`) === "true" ||
+            localStorage.getItem("sfa_student_promoted_cycle2_74859612") === "true" ||
+            localStorage.getItem(`sfa_student_cycle_${studentDni}`) === "2" ||
+            localStorage.getItem("sfa_student_cycle_74859612") === "2"
+          )
+        ) {
+          const defaults: Record<string, number> = {
+            "EIND-101": 15.5,
+            "EIND-102": 16.5,
+            "EIND-103": 17.0,
+            "EIND-104": 15.0,
+            "EIND-105": 16.0
+          };
+          if (defaults[c.code]) {
+            return { code: c.code, grade: defaults[c.code], isManual: false };
+          }
+        }
+      } catch {}
+      return null;
+    })();
+
+    // 2. Curricular components from the official course formula (NPA, PC1, PC2, EX_FINAL)
+    // Matches explicit planilla entries, NPA continuous average, or official scheduled assessments
+    const formulaEvaluations = courseFormula.variables.map((variable) => {
+      // Check explicit [Planilla] assignment
+      const planillaAssignment = courseAssignments.find((a) => a.title === `[Planilla] ${variable.id}`);
+      const planillaSub = planillaAssignment?.submissions.find((s) => s.studentDni === studentDni);
+
+      // Check official assessment explicitly matching variable id (e.g. "[Semana 4] PC1: Práctica Calificada" or kind === "assessment")
+      const assessmentAssignment = courseAssignments.find((a) =>
+        !a.title.startsWith("[Planilla] ") && (
+          a.curricularComponent === variable.id ||
+          (a.kind === "assessment" && a.title.toUpperCase().includes(variable.id)) ||
+          a.title.toUpperCase().includes(`[${variable.id}]`)
+        )
+      );
+      const assessmentSub = assessmentAssignment?.submissions.find((s) => s.studentDni === studentDni);
+
+      let grade: number | "NR" = "NR";
+      let subDesc = variable.label;
+      if (planillaSub?.grade !== undefined) {
+        grade = planillaSub.grade;
+      } else if (assessmentSub?.grade !== undefined) {
+        grade = assessmentSub.grade;
+        subDesc = `${assessmentAssignment?.title}`;
+      } else if (variable.id === "NPA") {
+        if (npaAverage !== null) {
+          grade = npaAverage;
+          subDesc = `Promedio continuo de tareas de aula virtual (${gradedTasks.length} calificada${gradedTasks.length > 1 ? "s" : ""})`;
+        } else if (simCourse && !simCourse.isManual && typeof simCourse.grade === "number") {
+          grade = simCourse.grade;
+          subDesc = "Acta Oficial de Calificaciones Consolidada (MGE)";
+        } else {
+          subDesc = "Promedio acumulado de tareas de aula virtual";
+        }
+      } else if (variable.id === "TEO") {
+        const pc1 = courseAssignments.find((a) => !a.title.startsWith("[Planilla] ") && /\[PC1\]|PC1/i.test(a.title))?.submissions.find((s) => s.studentDni === studentDni)?.grade;
+        const pc2 = courseAssignments.find((a) => !a.title.startsWith("[Planilla] ") && /\[PC2\]|PC2/i.test(a.title))?.submissions.find((s) => s.studentDni === studentDni)?.grade;
+        const npa = npaAverage !== null ? npaAverage : (typeof pc1 === "number" ? pc1 : null);
+        const valid = [npa, pc1, pc2].filter((v): v is number => typeof v === "number");
+        if (valid.length > 0) {
+          grade = Number((valid.reduce((a, b) => a + b, 0) / valid.length).toFixed(1));
+          subDesc = `NPA: ${npa ?? "NR"} • PC1: ${pc1 ?? "NR"} • PC2: ${pc2 ?? "NR"} (Evaluación Continua)`;
+        } else if (simCourse && !simCourse.isManual && typeof simCourse.grade === "number") {
+          grade = simCourse.grade;
+          subDesc = "Acta Oficial de Calificaciones Consolidada (MGE)";
+        }
+      } else if (variable.id === "TAL") {
+        const talAsgs = assignments.filter((a) => !a.title.startsWith("[Planilla] ") && !/EX_FINAL|EXAMEN FINAL/i.test(a.title) && (a.courseId === "6afe1412016eccb3be7af0eb" || a.courseId?.toLowerCase().includes("tal")));
+        const talGrades = talAsgs.map((a) => {
+          const s = a.submissions?.find((item) => item.studentDni === studentDni && item.grade !== undefined);
+          return s ? { title: a.title, grade: Number(s.grade) } : null;
+        }).filter(Boolean) as Array<{ title: string; grade: number }>;
+        if (talGrades.length > 0) {
+          const sum = talGrades.reduce((a, b) => a + b.grade, 0);
+          grade = Number((sum / talGrades.length).toFixed(1));
+          subDesc = talGrades.map((g) => {
+            const shortName = g.title.replace(/\[Semana\s*\d+\]\s*/i, "").replace(/\[.*?\]\s*/i, "").trim().split(" ")[0];
+            return `${shortName}: ${g.grade}`;
+          }).join(" • ");
+        } else if (simCourse && !simCourse.isManual && typeof simCourse.grade === "number") {
+          grade = simCourse.grade;
+          subDesc = "Acta Oficial de Calificaciones Consolidada (MGE)";
+        }
+      } else if (variable.id === "LAB") {
+        const labAsgs = assignments.filter((a) => !a.title.startsWith("[Planilla] ") && !/EX_FINAL|EXAMEN FINAL/i.test(a.title) && (a.courseId === "6afe141f016eccb3be7af0ec" || a.courseId?.toLowerCase().includes("lab")));
+        const labGrades = labAsgs.map((a) => {
+          const s = a.submissions?.find((item) => item.studentDni === studentDni && item.grade !== undefined);
+          return s ? { title: a.title, grade: Number(s.grade) } : null;
+        }).filter(Boolean) as Array<{ title: string; grade: number }>;
+        if (labGrades.length > 0) {
+          const sum = labGrades.reduce((a, b) => a + b.grade, 0);
+          grade = Number((sum / labGrades.length).toFixed(1));
+          subDesc = labGrades.map((g) => {
+            const shortName = g.title.replace(/\[Semana\s*\d+\]\s*/i, "").replace(/\[.*?\]\s*/i, "").trim().split(" ")[0];
+            return `${shortName}: ${g.grade}`;
+          }).join(" • ");
+        } else if (simCourse && !simCourse.isManual && typeof simCourse.grade === "number") {
+          grade = simCourse.grade;
+          subDesc = "Acta Oficial de Calificaciones Consolidada (MGE)";
+        }
+      } else if (simCourse && !simCourse.isManual && typeof simCourse.grade === "number") {
+        grade = simCourse.grade;
+        subDesc = "Acta Oficial de Calificaciones Consolidada (MGE)";
+      }
+
+      return {
+        id: variable.id,
+        name: variable.label,
+        sub: subDesc,
+        prefix: variable.id,
+        weight: `${(variable.weight * 100).toFixed(0)}%`,
+        weightDecimal: variable.weight,
+        grade,
+        isCurricular: true
+      };
+    });
+
+    const evaluationsList = [...formulaEvaluations, ...weeklyTasks];
 
     const idSet = new Set<string>();
     [c.id, c.code, c.id?.replace(/^cur-/, '')].filter(Boolean).forEach((id: string) => idSet.add(id));
@@ -564,14 +791,56 @@ export default function AlumnoDashboard({
       iconType,
       description,
       formula,
+      formulaObj: courseFormula,
+      weeklyTasks,
+      npaAverage,
       attendanceCourseIds: finalAttendanceCourseIds,
       evaluations: evaluationsList
     };
   });
 
+  const activeCourseObj = useMemo(() => {
+    if (!selectedCourseDetail) return null;
+    return enrichedCourses.find(c => c.name === selectedCourseDetail || c.code === selectedCourseDetail) || null;
+  }, [enrichedCourses, selectedCourseDetail]);
+
+  const activeCourseSubComponents = useMemo(() => {
+    if (!activeCourseObj) return [];
+    if (activeCourseObj.code === "EIND-101" || activeCourseObj.code?.startsWith("EIND-101")) {
+      return [
+        {
+          id: "teo",
+          code: "EIND-101-TEO",
+          name: "Fundamentos de Electricidad y Circuitos CC (Teoría)",
+          shortLabel: "Teoría",
+          badge: "Teoría"
+        },
+        {
+          id: "tal",
+          code: "EIND-101-TAL",
+          name: "Fundamentos de Electricidad y Circuitos CC (Taller)",
+          shortLabel: "Taller",
+          badge: "Taller"
+        },
+        {
+          id: "lab",
+          code: "EIND-101-LAB",
+          name: "Fundamentos de Electricidad y Circuitos CC (Laboratorio)",
+          shortLabel: "Laboratorio",
+          badge: "Laboratorio"
+        }
+      ];
+    }
+    return [];
+  }, [activeCourseObj]);
+
+  const activeSelectedComponent = activeCourseSubComponents.find(c => c.id === activeCourseComponentId) || (activeCourseSubComponents.length > 0 ? activeCourseSubComponents[0] : null);
+
+  const showCourseSidebar = activeTab === "classes" && !!selectedCourseDetail && (activeCourseSubComponents.length === 0 || !!activeCourseComponentId);
+
   return (
-    <div id="alumno-portal" className="h-screen w-full overflow-hidden bg-[#F8F9FA] text-[#2D3748] flex flex-col md:flex-row font-sans antialiased">
-      {/* LEFT SIDEBAR */}
+    <div id="alumno-portal" className="flex h-screen bg-[#F8F9FA] overflow-hidden font-sans text-slate-800">
+      {/* 1. SIDEBAR PRINCIPAL (INTRANET) */}
       <Sidebar
         institution={{
           name: "IESTP SFA",
@@ -665,168 +934,261 @@ export default function AlumnoDashboard({
             ]
           }
         ]}
-        onItemClick={(route) => setActiveTab(route as typeof activeTab)}
+        isCollapsed={isMainSidebarCollapsed}
+        onToggleCollapse={setIsMainSidebarCollapsed}
+        onItemClick={(route) => {
+          if (route === "classes") {
+            setSelectedCourseDetail("");
+            setActiveCourseComponentId(null);
+            try {
+              sessionStorage.removeItem("sfa_alumno_course_detail");
+              sessionStorage.removeItem("sfa_alumno_course_comp_id");
+            } catch { }
+            setActiveCourseSection("general");
+          }
+          setActiveTab(route as typeof activeTab);
+        }}
         onLogout={onLogout}
         onGoToPortal={onGoToPortal}
       />
 
-      {/* MAIN VIEWPORT SCROLL AREA */}
-      <main className="flex-1 overflow-y-auto h-full p-4 md:p-8 custom-scrollbar bg-[#F8F9FA]">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            transition={{ duration: 0.25 }}
-            className="space-y-6 max-w-7xl mx-auto"
+      {/* 2. SIDEBAR SECUNDARIO CURRICULAR DINÁMICO (SEMANAS) */}
+      {showCourseSidebar && (
+        <div className="hidden md:flex shrink-0 relative z-20 h-full">
+          {/* Animated sliding panel */}
+          <div
+            className={`transition-all duration-300 ease-in-out h-full overflow-hidden ${
+              isCourseSidebarCollapsed ? "w-0 min-w-0" : "w-64 min-w-[16rem]"
+            }`}
           >
-            {activeTab === "welcome" && (
-              <WelcomeTab
-                personalData={personalData}
-                currentProgram={currentProgram}
-                enrollment={enrollment}
-                setActiveTab={setActiveTab}
-                setProfileInnerTab={setProfileInnerTab}
-                studentTasks={studentTasks}
-                mpaPlanningData={mpaPlanningData}
-                studentGroup={studentGroup}
-                studentCourses={studentCourses}
+            <div className="w-64 h-full">
+              <SidebarCursoAlumno
+                courseCode={activeSelectedComponent ? activeSelectedComponent.code : (activeCourseObj?.code || selectedCourseDetail)}
+                courseName={activeSelectedComponent ? activeSelectedComponent.name : (activeCourseObj?.name || selectedCourseDetail)}
+                componentBadge={activeSelectedComponent ? {
+                  label: activeSelectedComponent.badge,
+                  className: activeSelectedComponent.id === "teo"
+                    ? "text-[#800521] bg-[#800521]/10 border-[#800521]/20"
+                    : activeSelectedComponent.id === "tal"
+                      ? "text-amber-800 bg-amber-50 border-amber-200"
+                      : "text-emerald-700 bg-emerald-50 border-emerald-200"
+                } : null}
+                hasMultipleComponents={activeCourseSubComponents.length > 1}
+                onChangeComponent={() => {
+                  setActiveCourseComponentId(null);
+                  try {
+                    sessionStorage.removeItem("sfa_alumno_course_comp_id");
+                  } catch { }
+                  setActiveCourseSection("general");
+                }}
+                activeSection={activeCourseSection}
+                selectedWeek={selectedClassWeek}
+                selectedWeekOption={selectedClassWeekOption}
+                onSelectGeneral={() => setActiveCourseSection("general")}
+                onSelectHorarios={() => setActiveCourseSection("horarios")}
+                onSelectCierre={() => setActiveCourseSection("cierre")}
+                onSelectWeekOption={(weekNum, option) => {
+                  setActiveCourseSection("week");
+                  setSelectedClassWeek(weekNum);
+                  setSelectedClassWeekOption(option);
+                }}
+                onBackToCourses={() => {
+                  setSelectedCourseDetail("");
+                  setActiveCourseComponentId(null);
+                  try {
+                    sessionStorage.removeItem("sfa_alumno_course_detail");
+                    sessionStorage.removeItem("sfa_alumno_course_comp_id");
+                  } catch { }
+                  setActiveCourseSection("general");
+                }}
               />
-            )}
+            </div>
+          </div>
 
-            {activeTab === "profile" && (
-              <ProfileTab
-                personalData={personalData}
-                enrollment={enrollment}
-                currentProgram={currentProgram}
-                profileForm={profileForm}
-                setProfileForm={setProfileForm}
-                profileSavedMsg={profileSavedMsg}
-                handleSaveProfile={handleSaveProfile}
-                profileInnerTab={profileInnerTab}
-                setProfileInnerTab={setProfileInnerTab}
-                simulateDocUpload={simulateDocUpload}
-                isPaidInvoice={isPaidInvoice}
-                paymentOp={paymentOp}
-                setPaymentOp={setPaymentOp}
-                paySuccessMsg={paySuccessMsg}
-                handlePayInvoice={handlePayInvoice}
-                onUpdateEnrollment={onUpdateEnrollment}
-                graduation={graduation}
-                enrichedCourses={enrichedCourses}
-              />
+          {/* Desplegable / botón de SEMANAS DEL CURSO (Círculo Granate Institucional con Libro Dorado) */}
+          <button
+            type="button"
+            onClick={() => setIsCourseSidebarCollapsed(!isCourseSidebarCollapsed)}
+            title={isCourseSidebarCollapsed ? "Ver Semanas del Curso (1 a 16)" : "Ocultar Semanas del Curso"}
+            className={`absolute top-[48%] -translate-y-1/2 z-40 transition-all cursor-pointer group ${
+              isCourseSidebarCollapsed
+                ? "left-0 bg-[#800521] hover:bg-[#68031a] text-amber-300 hover:text-white rounded-r-xl py-2 px-1.5 shadow-lg border-y border-r border-white/20 flex items-center gap-1 hover:pl-2"
+                : "-right-[14px] bg-[#800521] hover:bg-[#68031a] text-white border-2 border-white ring-2 ring-[#800521]/25 w-[28px] h-[28px] rounded-full flex items-center justify-center shadow-lg hover:shadow-xl hover:scale-110 active:scale-95"
+            }`}
+          >
+            {isCourseSidebarCollapsed ? (
+              <>
+                <BookOpen className="w-3.5 h-3.5 text-amber-300 group-hover:scale-110 transition-transform" />
+                <ChevronRight className="w-3 h-3 text-white/90" />
+              </>
+            ) : (
+              <ChevronLeft className="w-3.5 h-3.5 text-white group-hover:-translate-x-0.5 transition-transform" />
             )}
+          </button>
+        </div>
+      )}
 
-            {activeTab === "classes" && (
-              <ClassesTab
-                attendance={attendance}
-                attendanceLoading={attendanceLoading}
-                attendanceError={attendanceError}
-                enrichedCourses={enrichedCourses}
-                currentProgram={currentProgram}
-                selectedCourseDetail={selectedCourseDetail}
-                setSelectedCourseDetail={setSelectedCourseDetail}
-                activeCourseSection={activeCourseSection}
-                setActiveCourseSection={setActiveCourseSection}
-                selectedClassWeek={selectedClassWeek}
-                setSelectedClassWeek={setSelectedClassWeek}
-                selectedClassWeekOption={selectedClassWeekOption}
-                setSelectedClassWeekOption={setSelectedClassWeekOption}
-                simulationHWFiles={simulationHWFiles}
-                setSimulationHWFiles={setSimulationHWFiles}
-                expandedStudentWeeks={expandedStudentWeeks}
-                setExpandedStudentWeeks={setExpandedStudentWeeks}
-                materials={materials}
-                assignments={assignments}
-                evaluations={evaluations}
-                studentDni={studentDni}
-                personalData={personalData}
-                onUpdateAssignments={onUpdateAssignments}
-              />
-            )}
+      {/* 3. PRIMARY CONTENT AREA WORKSPACE */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        <main className="flex-1 overflow-y-auto h-full p-4 md:p-8 custom-scrollbar bg-[#F8F9FA] w-full">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={activeTab + (selectedCourseDetail ? `-${selectedCourseDetail}-${activeCourseComponentId || "comp"}` : "")}
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -15 }}
+              transition={{ duration: 0.25 }}
+              className="space-y-6 max-w-7xl mx-auto"
+            >
+              {activeTab === "welcome" && (
+                <WelcomeTab
+                  personalData={personalData}
+                  currentProgram={currentProgram}
+                  enrollment={enrollment}
+                  setActiveTab={setActiveTab}
+                  setProfileInnerTab={setProfileInnerTab}
+                  studentTasks={studentTasks}
+                  mpaPlanningData={mpaPlanningData}
+                  studentGroup={studentGroup}
+                  studentCourses={studentCourses}
+                />
+              )}
 
-            {activeTab === "enrollment" && (
-              <CourseEnrollmentTab
-                enrollment={enrollment}
-                studentGroup={studentGroup}
-                data={mpaPlanningData}
-                onSaved={onUpdateEnrollment}
-                personalData={personalData}
-                currentProgram={currentProgram}
-              />
-            )}
+              {activeTab === "profile" && (
+                <ProfileTab
+                  personalData={personalData}
+                  enrollment={enrollment}
+                  currentProgram={currentProgram}
+                  profileForm={profileForm}
+                  setProfileForm={setProfileForm}
+                  profileSavedMsg={profileSavedMsg}
+                  handleSaveProfile={handleSaveProfile}
+                  profileInnerTab={profileInnerTab}
+                  setProfileInnerTab={setProfileInnerTab}
+                  simulateDocUpload={simulateDocUpload}
+                  isPaidInvoice={isPaidInvoice}
+                  paymentOp={paymentOp}
+                  setPaymentOp={setPaymentOp}
+                  paySuccessMsg={paySuccessMsg}
+                  handlePayInvoice={handlePayInvoice}
+                  onUpdateEnrollment={onUpdateEnrollment}
+                  graduation={graduation}
+                  enrichedCourses={enrichedCourses}
+                />
+              )}
 
-            {activeTab === "schedule" && (
-              <ScheduleTab
-                personalData={personalData}
-                currentProgram={currentProgram}
-                studentTasks={studentTasks}
-                mpaPlanningData={mpaPlanningData}
-                studentGroup={studentGroup}
-              />
-            )}
+              {activeTab === "classes" && (
+                <ClassesTab
+                  attendance={attendance}
+                  attendanceLoading={attendanceLoading}
+                  attendanceError={attendanceError}
+                  enrichedCourses={enrichedCourses}
+                  currentProgram={currentProgram}
+                  selectedCourseDetail={selectedCourseDetail}
+                  setSelectedCourseDetail={setSelectedCourseDetail}
+                  activeCourseComponentId={activeCourseComponentId}
+                  setActiveCourseComponentId={setActiveCourseComponentId}
+                  activeCourseSection={activeCourseSection}
+                  setActiveCourseSection={setActiveCourseSection}
+                  selectedClassWeek={selectedClassWeek}
+                  setSelectedClassWeek={setSelectedClassWeek}
+                  selectedClassWeekOption={selectedClassWeekOption}
+                  setSelectedClassWeekOption={setSelectedClassWeekOption}
+                  simulationHWFiles={simulationHWFiles}
+                  setSimulationHWFiles={setSimulationHWFiles}
+                  expandedStudentWeeks={expandedStudentWeeks}
+                  setExpandedStudentWeeks={setExpandedStudentWeeks}
+                  materials={materials}
+                  assignments={assignments}
+                  evaluations={evaluations}
+                  studentDni={studentDni}
+                  personalData={personalData}
+                  onUpdateAssignments={onUpdateAssignments}
+                />
+              )}
 
-            {activeTab === "attendance" && (
-              <AttendanceTab
-                loading={attendanceLoading}
-                error={attendanceError}
-                onReload={onReloadAttendance}
-                enrollment={enrollment}
-                studentDni={studentDni}
-                attendance={attendance}
-                selectedAttendanceSemester={selectedAttendanceSemester}
-                setSelectedAttendanceSemester={setSelectedAttendanceSemester}
-                expandedAttendanceCourse={expandedAttendanceCourse}
-                setExpandedAttendanceCourse={setExpandedAttendanceCourse}
-                setActiveTab={setActiveTab}
-                studentCourses={enrichedCourses}
-                studentTasks={studentTasks}
-                mpaPlanningData={mpaPlanningData}
-                studentGroup={studentGroup}
-              />
-            )}
+              {activeTab === "enrollment" && (
+                <CourseEnrollmentTab
+                  enrollment={enrollment}
+                  studentGroup={studentGroup}
+                  data={mpaPlanningData}
+                  onSaved={onUpdateEnrollment}
+                  personalData={personalData}
+                  currentProgram={currentProgram}
+                />
+              )}
 
-            {activeTab === "closure" && (
-              <ClosureTab
-                personalData={personalData}
-                enrollment={enrollment}
-                currentProgram={currentProgram}
-                courses={courses}
-                selectedAcademicOption={selectedAcademicOption}
-                setSelectedAcademicOption={setSelectedAcademicOption}
-                selectedSemesterFilter={selectedSemesterFilter}
-                setSelectedSemesterFilter={setSelectedSemesterFilter}
-                selectedPlan={selectedPlan}
-                setSelectedPlan={setSelectedPlan}
-                selectedQueryPeriod={selectedQueryPeriod}
-                setSelectedQueryPeriod={setSelectedQueryPeriod}
-                selectedQueryCycle={selectedQueryCycle}
-                setSelectedQueryCycle={setSelectedQueryCycle}
-                simulatedGrades={simulatedGrades}
-                setSimulatedGrades={setSimulatedGrades}
-                advisorConsultText={advisorConsultText}
-                setAdvisorConsultText={setAdvisorConsultText}
-                advisorConsultSuccess={advisorConsultSuccess}
-                setAdvisorConsultSuccess={setAdvisorConsultSuccess}
-                cycleStatuses={cycleStatuses}
-              />
-            )}
+              {activeTab === "schedule" && (
+                <ScheduleTab
+                  personalData={personalData}
+                  currentProgram={currentProgram}
+                  studentTasks={studentTasks}
+                  mpaPlanningData={mpaPlanningData}
+                  studentGroup={studentGroup}
+                />
+              )}
 
-            {activeTab === "notas" && (
-              <GradesTab
-                enrichedCourses={enrichedCourses}
-                selectedCourseDetail={selectedCourseDetail}
-                setSelectedCourseDetail={setSelectedCourseDetail}
-              />
-            )}
+              {activeTab === "attendance" && (
+                <AttendanceTab
+                  loading={attendanceLoading}
+                  error={attendanceError}
+                  onReload={onReloadAttendance}
+                  enrollment={enrollment}
+                  studentDni={studentDni}
+                  attendance={attendance}
+                  selectedAttendanceSemester={selectedAttendanceSemester}
+                  setSelectedAttendanceSemester={setSelectedAttendanceSemester}
+                  expandedAttendanceCourse={expandedAttendanceCourse}
+                  setExpandedAttendanceCourse={setExpandedAttendanceCourse}
+                  setActiveTab={setActiveTab}
+                  studentCourses={enrichedCourses}
+                  studentTasks={studentTasks}
+                  mpaPlanningData={mpaPlanningData}
+                  studentGroup={studentGroup}
+                />
+              )}
 
-            {activeTab === "secretaria" && <ProceduresTab studentDni={studentDni} period="" />}
-            {activeTab === "guias" && <GuidesLibrary audience="student" />}
-            {activeTab === "calendar" && <AcademicCalendarBoard preferredPeriodId={studentGroup?.periodId} />}
-          </motion.div>
-        </AnimatePresence>
-      </main>
+              {activeTab === "closure" && (
+                <ClosureTab
+                  personalData={personalData}
+                  enrollment={enrollment}
+                  currentProgram={currentProgram}
+                  courses={courses}
+                  selectedAcademicOption={selectedAcademicOption}
+                  setSelectedAcademicOption={setSelectedAcademicOption}
+                  selectedSemesterFilter={selectedSemesterFilter}
+                  setSelectedSemesterFilter={setSelectedSemesterFilter}
+                  selectedPlan={selectedPlan}
+                  setSelectedPlan={setSelectedPlan}
+                  selectedQueryPeriod={selectedQueryPeriod}
+                  setSelectedQueryPeriod={setSelectedQueryPeriod}
+                  selectedQueryCycle={selectedQueryCycle}
+                  setSelectedQueryCycle={setSelectedQueryCycle}
+                  simulatedGrades={simulatedGrades}
+                  setSimulatedGrades={setSimulatedGrades}
+                  advisorConsultText={advisorConsultText}
+                  setAdvisorConsultText={setAdvisorConsultText}
+                  advisorConsultSuccess={advisorConsultSuccess}
+                  setAdvisorConsultSuccess={setAdvisorConsultSuccess}
+                  cycleStatuses={cycleStatuses}
+                />
+              )}
+
+              {activeTab === "notas" && (
+                <GradesTab
+                  enrichedCourses={enrichedCourses}
+                  selectedCourseDetail={selectedCourseDetail}
+                  setSelectedCourseDetail={setSelectedCourseDetail}
+                />
+              )}
+
+              {activeTab === "secretaria" && <ProceduresTab studentDni={studentDni} period="" />}
+              {activeTab === "guias" && <GuidesLibrary audience="student" />}
+              {activeTab === "calendar" && <AcademicCalendarBoard preferredPeriodId={studentGroup?.periodId} />}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
 
       {toastNotice && (
         <Toast notice={toastNotice} onClose={() => setToastNotice(null)} />

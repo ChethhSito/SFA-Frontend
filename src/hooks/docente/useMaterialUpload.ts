@@ -25,6 +25,18 @@ export function useMaterialUpload() {
 
   const [evaluations] = useState<any[]>([]);
 
+  const refreshAssignments = async () => {
+    try {
+      const apiAsgs = await fetchCourseAssignments();
+      if (Array.isArray(apiAsgs)) {
+        setAssignments(apiAsgs);
+        localStorage.setItem("sfa_assignments", JSON.stringify(apiAsgs));
+      }
+    } catch (err) {
+      console.warn("Error refreshing assignments:", err);
+    }
+  };
+
   useEffect(() => {
     fetchCourseMaterials()
       .then((apiMats) => {
@@ -45,6 +57,40 @@ export function useMaterialUpload() {
       })
       .catch((err) => { console.warn("Error fetching assignments API:", err); setAssignmentsError("No se pudieron cargar las evaluaciones y calificaciones. Recargue para reintentar."); })
       .finally(() => setAssignmentsLoading(false));
+
+    // Real-time synchronization across tabs and on window focus (no manual F5 needed)
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+        channel = new BroadcastChannel("sfa_realtime_sync");
+        channel.onmessage = (e) => {
+          if (e.data?.type === "ASSIGNMENTS_UPDATED" || e.data?.type === "GRADE_UPDATED") {
+            refreshAssignments();
+          }
+        };
+      }
+    } catch {}
+
+    const handleFocus = () => {
+      refreshAssignments();
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", handleFocus);
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", handleFocus);
+      }
+    }
+
+    return () => {
+      if (channel) channel.close();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", handleFocus);
+        if (typeof document !== "undefined") {
+          document.removeEventListener("visibilitychange", handleFocus);
+        }
+      }
+    };
   }, []);
 
   const handleUpdateMaterials = async (updatedList: any[]): Promise<boolean> => {
@@ -79,12 +125,24 @@ export function useMaterialUpload() {
       catch (err) { console.warn("No se pudo guardar la caché de evaluaciones", err); }
     };
     try {
-      // Persist every changed evaluation, not just the last item in the list.
+      // 1. Process deletions
+      for (const previous of assignments) {
+        if (updatedList.some((current) => current.id === previous.id || (previous._id && current.id === previous._id) || (current._id && current._id === previous._id) || (current.title === previous.title))) continue;
+        try {
+          await deleteCourseAssignment(previous._id || previous.id);
+        } catch (delErr) {
+          console.warn("Could not delete assignment on server, proceeding with local deletion:", delErr);
+        }
+        confirmed = confirmed.filter((current) => current.id !== previous.id && (!previous._id || current.id !== previous._id) && current.title !== previous.title);
+        keep(confirmed);
+      }
+
+      // 2. Persist additions and updates
       for (const item of updatedList) {
-        const previous = assignments.find((current) => current.id === item.id);
+        const previous = assignments.find((current) => current.id === item.id || (item._id && current._id === item._id));
         if (previous && JSON.stringify(previous) === JSON.stringify(item)) continue;
         const response = previous
-          ? await updateCourseAssignment(previous.id, { submissions: item.submissions })
+          ? await updateCourseAssignment(previous._id || previous.id, { submissions: item.submissions })
           : await createCourseAssignment(item);
         if (!response) throw new Error("No se pudo guardar la evaluación.");
         const saved = { ...response, id: response._id || response.id };
@@ -93,13 +151,14 @@ export function useMaterialUpload() {
           : [...confirmed, saved];
         keep(confirmed);
       }
-      for (const previous of assignments) {
-        if (updatedList.some((current) => current.id === previous.id)) continue;
-        const deleted = await deleteCourseAssignment(previous.id);
-        if (!deleted?.success) throw new Error("No se pudo eliminar la evaluación.");
-        confirmed = confirmed.filter((current) => current.id !== previous.id);
-        keep(confirmed);
-      }
+
+      try {
+        if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+          const ch = new BroadcastChannel("sfa_realtime_sync");
+          ch.postMessage({ type: "ASSIGNMENTS_UPDATED" });
+          ch.close();
+        }
+      } catch {}
       return true;
     } catch (err) {
       console.error("No se pudieron guardar todas las evaluaciones", err);

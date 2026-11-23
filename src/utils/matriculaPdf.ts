@@ -189,7 +189,7 @@ function drawOfficialSignaturesAndSeal(
   pdf.setFontSize(5.8);
   pdf.setTextColor(100, 116, 139);
   pdf.text("Director General - IESTP SFA", sig3X + sigWidth / 2, sigY + 18.2, { align: "center" });
-  pdf.text("R.D. N° 0458-2005-ED • MINEDU", sig3X + sigWidth / 2, sigY + 21, { align: "center" });
+  pdf.text("Documento de demostración • IESTP SFA", sig3X + sigWidth / 2, sigY + 21, { align: "center" });
 }
 
 export async function generateMatriculaPdf(data: MatriculaPdfData) {
@@ -385,7 +385,7 @@ export async function generateMatriculaPdf(data: MatriculaPdfData) {
   pdf.setFontSize(6.5);
   pdf.setTextColor(71, 85, 105);
   pdf.text(
-    "La presente constancia digital certifica formalmente la matrícula regular del estudiante en el IESTP San Francisco de Asís.",
+    "La presente constancia de demostración resume la matrícula registrada del estudiante en SWGISFA.",
     margin + 4,
     finalY + 7.8
   );
@@ -407,7 +407,7 @@ export async function generateMatriculaPdf(data: MatriculaPdfData) {
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(6);
   pdf.setTextColor(148, 163, 184);
-  pdf.text("Documento oficial generado por la Plataforma Digital SFA Cloud • Con valor legal ante el MINEDU", margin, height - 4.5);
+  pdf.text("Documento generado para demostración por SWGISFA • Sin validez legal", margin, height - 4.5);
   pdf.text(`Fecha de emisión: ${data.date || new Date().toLocaleDateString("es-PE")}`, width - margin, height - 4.5, { align: "right" });
 
   pdf.save(`Constancia_Matricula_SFA_${data.dni}.pdf`);
@@ -600,7 +600,7 @@ export async function generateCurriculumPlanPdf(programName: string, studentName
     pdf.setFontSize(6.5);
     pdf.setTextColor(148, 163, 184);
     pdf.text("IESTP San Francisco de Asís • Plataforma SFA Cloud • Malla Curricular Oficial", margin, height - 5);
-    pdf.text(`Página ${pageNumber} de ${totalPages} • Documento oficial emitido para ${studentName.toUpperCase()}`, width - margin, height - 5, { align: "right" });
+    pdf.text(`Página ${pageNumber} de ${totalPages} • Documento de demostración para ${studentName.toUpperCase()}`, width - margin, height - 5, { align: "right" });
   };
 
   const renderCycleTable = (cycleData: typeof cyclesData[0], startY: number): number => {
@@ -725,7 +725,7 @@ export async function generateCurriculumPlanPdf(programName: string, studentName
   pdf.setFontSize(6.2);
   pdf.setTextColor(71, 85, 105);
   pdf.text(
-    `El presente plan de estudios corresponde a la estructura curricular oficial aprobada por el Ministerio de Educación para la carrera técnica de ${programName}.`,
+    `El presente documento muestra, para fines de demostración, la estructura curricular configurada para la carrera técnica de ${programName}.`,
     margin + 4,
     currentY + 7.8
   );
@@ -739,7 +739,7 @@ export async function generateCurriculumPlanPdf(programName: string, studentName
 
   // Firmas y Sello Institucional Armónico
   const sigY = Math.min(currentY, height - 38);
-  drawOfficialSignaturesAndSeal(pdf, width, margin, sigY, "PLAN CURRICULAR MINEDU");
+  drawOfficialSignaturesAndSeal(pdf, width, margin, sigY, "PLAN CURRICULAR DE DEMOSTRACIÓN");
 
   drawPageFooter(2, 2);
 
@@ -747,7 +747,14 @@ export async function generateCurriculumPlanPdf(programName: string, studentName
   return pdf;
 }
 
-export async function generateBoletaNotasPdf(cycle: string, studentName: string, dni: string, programName: string, courses: Array<{ code: string; name: string; credits: number; grade?: number }>) {
+export async function generateBoletaNotasPdf(
+  cycle: string,
+  studentName: string,
+  dni: string,
+  programName: string,
+  courses: Array<{ code: string; name: string; credits: number; grade?: number }>,
+  shouldSave: boolean = true
+) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([
     import("jspdf"),
     import("jspdf-autotable"),
@@ -793,8 +800,12 @@ export async function generateBoletaNotasPdf(cycle: string, studentName: string,
       c.code,
       c.name,
       c.credits.toFixed(1),
-      c.grade !== undefined && c.grade > 0 ? c.grade.toString().padStart(2, "0") : "--",
-      c.grade !== undefined && c.grade >= 13 ? "APROBADO" : "MATRICULADO",
+      c.grade !== undefined && c.grade > 0
+        ? (Number.isInteger(c.grade) ? c.grade.toString().padStart(2, "0") : c.grade.toFixed(1))
+        : "--",
+      c.grade !== undefined && c.grade > 0
+        ? (c.grade >= 12.5 ? "APROBADO" : "DESAPROBADO")
+        : "MATRICULADO",
     ]),
     styles: { font: "helvetica", fontSize: 8, cellPadding: 2.2, valign: "middle" },
     headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: "bold", fontSize: 8 },
@@ -814,6 +825,8 @@ export async function generateBoletaNotasPdf(cycle: string, studentName: string,
   const sigY = Math.min(boletaFinalY + 6, height - 38);
   drawOfficialSignaturesAndSeal(pdf, width, margin, sigY, "REGISTRO DE NOTAS");
 
-  pdf.save(`Boleta_Notas_SFA_Ciclo_${cycle}_${dni}.pdf`);
+  if (shouldSave) {
+    pdf.save(`Boleta_Notas_SFA_Ciclo_${cycle}_${dni}.pdf`);
+  }
   return pdf;
 }

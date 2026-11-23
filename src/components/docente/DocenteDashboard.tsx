@@ -36,7 +36,7 @@ import TeacherProceduresTab from "./TeacherProceduresTab";
 import TeacherScheduleTab, { TeacherScheduleData } from "./TeacherScheduleTab";
 import TeacherProfileTab from "./TeacherProfileTab";
 import { fetchMpaCollection } from "../../services/mpaApi";
-import { fileToBase64, fetchCourseObservations, createCourseObservation, deleteCourseObservation } from "../../services/api";
+import { fileToBase64, fetchCourseObservations, createCourseObservation, deleteCourseObservation, fetchCourseAssignments } from "../../services/api";
 
 interface DocenteDashboardProps {
   teacherDni: string;
@@ -121,8 +121,18 @@ export default function DocenteDashboard({
   onGoToPortal
 }: DocenteDashboardProps) {
   // Main Selection States
-  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<string>("dashboard"); // "dashboard" | "cursos" | "control_asistencia" | "avisos_reportes" | "evaluaciones_cursos" | "configuracion" | "curso"
+  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(() => {
+    if (typeof window !== "undefined") {
+      return sessionStorage.getItem("sfa_docente_course_id") || null;
+    }
+    return null;
+  });
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return sessionStorage.getItem("sfa_docente_active_tab") || "dashboard";
+    }
+    return "dashboard";
+  });
   const [dashboardCoursePage, setDashboardCoursePage] = useState(1);
   const [directoryCoursePage, setDirectoryCoursePage] = useState(1);
   const [scheduleData, setScheduleData] = useState<TeacherScheduleData | null>(null);
@@ -152,9 +162,38 @@ export default function DocenteDashboard({
   useEffect(() => { void reloadTeacherSchedule(); }, [reloadTeacherSchedule]);
 
   // Weekly Syllabus States (active when selectedCourseId !== null)
-  const [activeSection, setActiveSection] = useState<CourseSection>("general");
-  const [selectedWeek, setSelectedWeek] = useState<number>(1);
-  const [selectedWeekOption, setSelectedWeekOption] = useState<WeekOption>("materiales");
+  const [activeSection, setActiveSection] = useState<CourseSection>(() => {
+    if (typeof window !== "undefined") {
+      return (sessionStorage.getItem("sfa_docente_active_section") as any) || "general";
+    }
+    return "general";
+  });
+  const [selectedWeek, setSelectedWeek] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      return Number(sessionStorage.getItem("sfa_docente_selected_week")) || 1;
+    }
+    return 1;
+  });
+  const [selectedWeekOption, setSelectedWeekOption] = useState<WeekOption>(() => {
+    if (typeof window !== "undefined") {
+      return (sessionStorage.getItem("sfa_docente_week_option") as any) || "materiales";
+    }
+    return "materiales";
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("sfa_docente_active_tab", activeTab);
+      if (selectedCourseId) {
+        sessionStorage.setItem("sfa_docente_course_id", selectedCourseId);
+      } else {
+        sessionStorage.removeItem("sfa_docente_course_id");
+      }
+      sessionStorage.setItem("sfa_docente_active_section", activeSection);
+      sessionStorage.setItem("sfa_docente_selected_week", String(selectedWeek));
+      sessionStorage.setItem("sfa_docente_week_option", selectedWeekOption);
+    } catch {}
+  }, [activeTab, selectedCourseId, activeSection, selectedWeek, selectedWeekOption]);
 
   // Mobile navigation views toggling
   const [showMobileSidebarCurso, setShowMobileSidebarCurso] = useState(false);
@@ -460,6 +499,18 @@ export default function DocenteDashboard({
     return saved;
   };
 
+  // Actions: Refresh assignments from server
+  const handleRefreshAssignments = async () => {
+    try {
+      const list = await fetchCourseAssignments();
+      if (list && Array.isArray(list)) {
+        await onUpdateAssignments(list);
+      }
+    } catch (e) {
+      console.warn("Could not refresh assignments:", e);
+    }
+  };
+
   // Actions: Add observation
   const handleAddObservation = async (text: string, type: "General" | "Incidencia" | "Acuerdo") => {
     if (!selectedCourseId) return false;
@@ -479,19 +530,31 @@ export default function DocenteDashboard({
   // Helper to calculate course specific stats
   const getCourseAggregates = (courseId: string) => {
     const courseMats = materials.filter((m) => m.courseId === courseId).length;
-    const courseAsgs = assignments.filter((a) => a.courseId === courseId).length;
+    const validCourseAsgs = assignments.filter((a) => a.courseId === courseId && !a.title.startsWith("[Planilla] "));
+    const courseAsgs = validCourseAsgs.length;
 
     let totalScore = 0;
     let counts = 0;
-    Object.keys(gradesRegistry).forEach((key) => {
-      if (key.startsWith(courseId)) {
-        const item = gradesRegistry[key];
-        if (item && item.grade !== undefined) {
-          totalScore += item.grade;
+    validCourseAsgs.forEach((asg) => {
+      (asg.submissions || []).forEach((sub: any) => {
+        if (sub.grade !== undefined && sub.grade !== null) {
+          totalScore += Number(sub.grade);
           counts++;
         }
-      }
+      });
     });
+
+    if (counts === 0) {
+      Object.keys(gradesRegistry).forEach((key) => {
+        if (key.startsWith(courseId)) {
+          const item = gradesRegistry[key];
+          if (item && item.grade !== undefined) {
+            totalScore += item.grade;
+            counts++;
+          }
+        }
+      });
+    }
 
     const gpa = counts > 0 ? totalScore / counts : 0;
 
@@ -499,7 +562,8 @@ export default function DocenteDashboard({
       materialsCount: courseMats,
       assignmentsCount: courseAsgs,
       incidentsCount: 0,
-      studentsCount: ROSTER.length,
+      studentsCount: 1,
+      totalGradesCount: counts,
       averageGpa: gpa
     };
   };
@@ -508,17 +572,12 @@ export default function DocenteDashboard({
   const getGlobalStats = () => {
     let pendingReviews = 0;
     const activeCourseIds = teacherCourses.map((c) => c.id);
-    const activeAssignments = assignments.filter((a) => activeCourseIds.includes(a.courseId));
+    const activeAssignments = assignments.filter((a) => activeCourseIds.includes(a.courseId) && a.kind !== "assessment");
 
     activeAssignments.forEach((asg) => {
-      ROSTER.forEach((std) => {
-        const weekMatch = asg.title.match(/\[Semana (\d+)\]/);
-        const weekNum = weekMatch ? parseInt(weekMatch[1], 10) : 1;
-        const key = `${asg.courseId}-${weekNum}-${std.dni}`;
-        if (!gradesRegistry[key]) {
-          pendingReviews++;
-        }
-      });
+      // Contabilizar las entregas reales enviadas por los alumnos que esperan calificación
+      const pendingSubmissions = (asg.submissions || []).filter((sub) => sub.grade === undefined);
+      pendingReviews += pendingSubmissions.length;
     });
 
     let attPresente = 0;
@@ -639,41 +698,55 @@ export default function DocenteDashboard({
 
       {/* 2. SIDEBAR SECUNDARIO CURRICULAR DINÁMICO */}
       {selectedCourseId && activeTab === "curso" && (
-        <div className={`hidden md:block shrink-0 relative z-20 transition-all duration-300 ease-in-out ${isCourseSidebarCollapsed ? "w-12 bg-[#FFFBFB] border-r border-rose-200/90" : "w-64"}`}>
-          <div className={`w-64 h-full transition-opacity duration-200 overflow-hidden ${isCourseSidebarCollapsed ? "opacity-0 pointer-events-none" : "opacity-100"}`}>
-            <SidebarCurso
-              courseId={selectedCourseId}
-              courseName={selectedCourse?.name || ""}
-              courseCode={selectedCourse?.code || ""}
-              activeSection={activeSection}
-              selectedWeek={selectedWeek}
-              selectedWeekOption={selectedWeekOption}
-              onSelectGeneral={() => setActiveSection("general")}
-              onSelectHorarios={() => setActiveSection("horarios")}
-              onSelectCierre={() => setActiveSection("cierre")}
-              onSelectWeekOption={(weekNum, option) => {
-                setActiveSection("week");
-                setSelectedWeek(weekNum);
-                setSelectedWeekOption(option);
-              }}
-            />
+        <div className="hidden md:flex shrink-0 relative z-20 h-full">
+          {/* Animated sliding panel */}
+          <div
+            className={`transition-all duration-300 ease-in-out h-full overflow-hidden ${
+              isCourseSidebarCollapsed ? "w-0 min-w-0" : "w-64 min-w-[16rem]"
+            }`}
+          >
+            <div className="w-64 h-full">
+              <SidebarCurso
+                courseId={selectedCourseId}
+                courseName={selectedCourse?.name || ""}
+                courseCode={selectedCourse?.code || ""}
+                activeSection={activeSection}
+                selectedWeek={selectedWeek}
+                selectedWeekOption={selectedWeekOption}
+                onSelectGeneral={() => setActiveSection("general")}
+                onSelectHorarios={() => setActiveSection("horarios")}
+                onSelectCierre={() => setActiveSection("cierre")}
+                onSelectWeekOption={(weekNum, option) => {
+                  setActiveSection("week");
+                  setSelectedWeek(weekNum);
+                  setSelectedWeekOption(option);
+                }}
+                onBackToCourses={() => {
+                  setSelectedCourseId(null);
+                  setActiveTab("cursos");
+                }}
+              />
+            </div>
           </div>
 
-          {/* Desplegable / botón flotante 2: SEMANAS DEL CURSO (Blanco limpio con anillo rosáceo institucional) */}
+          {/* Desplegable / botón de SEMANAS DEL CURSO (Círculo Granate Institucional con Libro Dorado) */}
           <button
             type="button"
             onClick={() => setIsCourseSidebarCollapsed(!isCourseSidebarCollapsed)}
-            title={isCourseSidebarCollapsed ? "Expandir semanas del curso" : "Ocultar semanas del curso"}
-            className={`absolute top-1/2 -translate-y-1/2 z-50 bg-white hover:bg-[#800521] text-[#800521] hover:text-white border border-rose-300 hover:border-[#800521] w-[26px] h-[26px] rounded-full flex items-center justify-center shadow-sm hover:shadow-md transition-all cursor-pointer hover:scale-110 active:scale-95 group ${
-              isCourseSidebarCollapsed 
-                ? "right-2" 
-                : "-right-[13px]"
+            title={isCourseSidebarCollapsed ? "Ver Semanas del Curso (1 a 16)" : "Ocultar Semanas del Curso"}
+            className={`absolute top-[48%] -translate-y-1/2 z-40 transition-all cursor-pointer group ${
+              isCourseSidebarCollapsed
+                ? "left-0 bg-[#800521] hover:bg-[#68031a] text-amber-300 hover:text-white rounded-r-xl py-2 px-1.5 shadow-lg border-y border-r border-white/20 flex items-center gap-1 hover:pl-2"
+                : "-right-[14px] bg-[#800521] hover:bg-[#68031a] text-white border-2 border-white ring-2 ring-[#800521]/25 w-[28px] h-[28px] rounded-full flex items-center justify-center shadow-lg hover:shadow-xl hover:scale-110 active:scale-95"
             }`}
           >
             {isCourseSidebarCollapsed ? (
-              <ChevronRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+              <>
+                <BookOpen className="w-3.5 h-3.5 text-amber-300 group-hover:scale-110 transition-transform" />
+                <ChevronRight className="w-3 h-3 text-white/90" />
+              </>
             ) : (
-              <ChevronLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
+              <ChevronLeft className="w-3.5 h-3.5 text-white group-hover:-translate-x-0.5 transition-transform" />
             )}
           </button>
         </div>
@@ -859,7 +932,7 @@ export default function DocenteDashboard({
                 <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-3xs flex items-center justify-between text-left hover:shadow-md transition-all">
                   <div className="space-y-1">
                     <span className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wider block">Revisiones Pendientes</span>
-                    <span className="text-2xl font-black text-amber-700 block font-display tracking-tight">{globalStats.pendingGrades} Tareas</span>
+                    <span className="text-2xl font-black text-amber-700 block font-display tracking-tight">{globalStats.pendingGrades} {globalStats.pendingGrades === 1 ? "Entrega" : "Entregas"}</span>
                     <span className="text-[10px] text-slate-500 font-bold block">Evidencias por calificar</span>
                   </div>
                   <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
@@ -1419,6 +1492,7 @@ export default function DocenteDashboard({
                         onEditAssignment={handleEditAssignment}
                         onDeleteAssignment={handleDeleteAssignment}
                         onGradeSubmission={handleGradeSubmission}
+                        onRefreshAssignments={handleRefreshAssignments}
                       />
                     )}
 
@@ -1426,6 +1500,7 @@ export default function DocenteDashboard({
                     {selectedWeekOption === "evaluaciones" && (
                       <EvaluacionesManager
                         courseId={selectedCourseId}
+                        courseCode={selectedCourse?.code}
                         week={selectedWeek}
                         students={enrollments.filter((enrollment) => enrollment.academicStatus === "MATRICULADO" && enrollment.programId === (selectedCourse?.careerId || selectedCourse?.career)).map((enrollment) => studentsList[enrollment.studentDni]).filter(Boolean)}
                         assignments={assignments}
@@ -1462,6 +1537,19 @@ export default function DocenteDashboard({
                     course={selectedCourse}
                     weeksCount={16}
                     {...getCourseAggregates(selectedCourseId)}
+                    assignments={assignments}
+                    students={
+                      (() => {
+                        const filtered = enrollments
+                          .filter((e) => e.academicStatus === "MATRICULADO" && (!selectedCourse?.careerId || e.programId === selectedCourse.careerId || e.programId === selectedCourse.career))
+                          .map((e) => studentsList[e.studentDni])
+                          .filter(Boolean);
+                        if (filtered.length > 0) return filtered;
+                        if (studentsList && Object.keys(studentsList).length > 0) return Object.values(studentsList);
+                        return ROSTER as any;
+                      })()
+                    }
+                    teacherDni={teacherDni}
                   />
                 </PageTransition>
               )}

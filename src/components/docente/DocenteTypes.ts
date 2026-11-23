@@ -93,7 +93,14 @@ export const getDynamicRoster = (): StudentRosterItem[] => {
  * Proxy object exposing real student roster dynamically based on current context
  */
 export const ROSTER: StudentRosterItem[] = new Proxy([] as StudentRosterItem[], {
-  get(target, prop) {
+  get(target, prop, receiver) {
+    if (typeof prop === "symbol") {
+      if (prop === Symbol.iterator) {
+        const list = getDynamicRoster();
+        return list[Symbol.iterator].bind(list);
+      }
+      return Reflect.get(target, prop, receiver);
+    }
     const list = getDynamicRoster();
     if (prop === "length") {
       return list.length;
@@ -113,11 +120,11 @@ export const ROSTER: StudentRosterItem[] = new Proxy([] as StudentRosterItem[], 
     if (prop === "forEach") {
       return (cb: any) => list.forEach(cb);
     }
-    if (prop === Symbol.iterator) {
-      return list[Symbol.iterator].bind(list);
+    if (typeof (list as any)[prop] === "function") {
+      return ((list as any)[prop]).bind(list);
     }
-    const idx = Number(prop as string);
-    if (!isNaN(idx)) {
+    const idx = Number(prop);
+    if (!isNaN(idx) && Number.isInteger(idx) && String(idx) === prop) {
       return list[idx];
     }
     return (list as any)[prop];
@@ -129,39 +136,60 @@ export const ROSTER: StudentRosterItem[] = new Proxy([] as StudentRosterItem[], 
  * Follows MINEDU/SFA standard curricular progression across 16 academic weeks.
  */
 export const getWeekTheme = (courseCode: string, week: number, courseName?: string) => {
-  const name = courseName || "la Unidad Didáctica";
-  const cleanName = name.replace(/^fundamentos\s+de\s+/i, "");
-  const unitNumber = Math.ceil(week / 4);
+  const rawName = courseName || "Fundamentos de Electricidad y Circuitos CC";
+  const cleanCourseName = rawName
+    .replace(/\s*\(.*?\)\s*/g, "")
+    .replace(/y\s+circuitos\s+cc/i, "")
+    .trim();
 
   if (week === 1) {
     return {
-      topic: `Semana 1: Introducción y Lineamientos de ${cleanName}`,
-      desc: `Presentación del syllabus, evaluación diagnóstica inicial y fundamentos conceptuales de ${name}.`
+      topic: `Semana 1: Introducción a ${cleanCourseName}`,
+      desc: "Presentación del syllabus, lineamientos y diagnóstico inicial."
+    };
+  }
+  if (week === 2) {
+    return {
+      topic: `Semana 2: Taller de ${cleanCourseName}`,
+      desc: "Leyes de Kirchhoff y análisis guiado de circuitos."
+    };
+  }
+  if (week === 3) {
+    return {
+      topic: `Semana 3: Laboratorio de ${cleanCourseName}`,
+      desc: "Prácticas de laboratorio, mediciones y resolución de problemas."
+    };
+  }
+  if (week === 4) {
+    return {
+      topic: `Semana 4: Control Formativo de ${cleanCourseName}`,
+      desc: "Revisión técnica de informes y verificación de avances de Unidad 1."
     };
   }
   if (week === 8) {
     return {
-      topic: `Semana 8: Evaluación Parcial y Consolidación de ${name}`,
-      desc: `Examen de medio ciclo, verificación de avances prácticos y retroalimentación técnica de ${name}.`
+      topic: `Semana 8: Examen Parcial de ${cleanCourseName}`,
+      desc: "Evaluación oficial de medio ciclo y consolidación técnica."
     };
   }
   if (week === 16) {
     return {
-      topic: `Semana 16: Evaluación Final y Sustentación Integral de ${name}`,
-      desc: `Consolidación final de competencias, sustentación de proyectos y cierre de actas de ${name}.`
+      topic: `Semana 16: Evaluación Final de ${cleanCourseName}`,
+      desc: "Cierre del periodo lectivo y sustentación de proyectos finales."
     };
   }
 
   const subWeek = ((week - 1) % 4) + 1;
   const subThemes = [
-    `Fundamentos teóricos y conceptualización técnica`,
-    `Taller práctico y desarrollo guiado de casos`,
-    `Laboratorio aplicado y resolución de problemas`,
-    `Revisión formativa y control de avance de unidad`
+    `Teoría de ${cleanCourseName}`,
+    `Taller de ${cleanCourseName}`,
+    `Laboratorio de ${cleanCourseName}`,
+    `Control y Avance de ${cleanCourseName}`
   ];
+  const unitNumber = Math.ceil(week / 4);
 
   return {
-    topic: `Semana ${week}: Unidad ${unitNumber} - ${subThemes[subWeek - 1]} de ${name}`,
-    desc: `Sesión lectiva correspondiente a la Semana ${week} de ${name}: aplicación práctica, análisis de casos y desarrollo de competencias.`
+    topic: `Semana ${week}: ${subThemes[subWeek - 1]}`,
+    desc: `Sesión de aprendizaje práctico y desarrollo de competencias técnicas (Unidad ${unitNumber}).`
   };
 };
