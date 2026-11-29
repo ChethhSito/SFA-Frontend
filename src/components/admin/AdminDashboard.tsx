@@ -24,8 +24,6 @@ import { VistasTab } from "./tabs/VistasTab";
 import { SoporteTab } from "./tabs/SoporteTab";
 
 // Sub-components: Modals
-import { ObservePaymentModal } from "./modals/ObservePaymentModal";
-import { ApprovePaymentConfirmModal } from "./modals/ApprovePaymentConfirmModal";
 import { DossierInspectionModal } from "./modals/DossierInspectionModal";
 import { FichaEstudianteModal } from "./modals/FichaEstudianteModal";
 
@@ -225,16 +223,6 @@ export default function AdminDashboard({
   // Local state for folder levels observations input
   const [folderObservationInput, setFolderObservationInput] = useState<{ [key: string]: string }>({});
 
-  // State for observing payment modal
-  const [observePaymentModalOpen, setObservePaymentModalOpen] = useState(false);
-  const [observePaymentDni, setObservePaymentDni] = useState<string | null>(null);
-  const [observePaymentReason, setObservePaymentReason] = useState("");
-
-  // State for confirming approvals
-  const [approvePaymentModalOpen, setApprovePaymentModalOpen] = useState(false);
-  const [approvePaymentDni, setApprovePaymentDni] = useState<string | null>(null);
-  const [approvePaymentType, setApprovePaymentType] = useState<"admision" | "matricula">("admision");
-
   // State for image previewer
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewTitle, setPreviewTitle] = useState("");
@@ -253,189 +241,6 @@ export default function AdminDashboard({
     setPreviewMetadata(customMeta);
     setPreviewOpen(true);
   };
-
-  const openObservePaymentModal = (dni: string) => {
-    setObservePaymentDni(dni);
-    setObservePaymentReason("");
-    setObservePaymentModalOpen(true);
-  };
-
-  const handleConfirmObservePayment = () => {
-    if (!observePaymentReason.trim()) {
-      notify("Por favor escriba o seleccione un motivo para la observación.", "warning");
-      return;
-    }
-    const updated = applicants.map((app) => {
-      if (app.dni === observePaymentDni) {
-        return { 
-          ...app, 
-          paymentStatus: "Observado" as any,
-          paymentObservations: observePaymentReason
-        };
-      }
-      return app;
-    });
-
-    onUpdateApplicants(updated);
-    setObservePaymentModalOpen(false);
-    setObservePaymentDni(null);
-    setObservePaymentReason("");
-    notify("Pago del Postulante observado con éxito.", "success");
-  };
-
-  const openApprovePaymentConfirm = (dni: string, type: "admision" | "matricula") => {
-    setApprovePaymentDni(dni);
-    setApprovePaymentType(type);
-    setApprovePaymentModalOpen(true);
-  };
-
-  const handleConfirmAndCloseApprovePayment = () => {
-    if (!approvePaymentDni) return;
-
-    if (approvePaymentType === "admision") {
-      const updated = applicants.map((app) => {
-        if (app.dni === approvePaymentDni) {
-          return { 
-            ...app, 
-            paymentStatus: "Validado" as any,
-            paymentObservations: "",
-            paymentValidatedAt: new Date().toISOString().split("T")[0]
-          };
-        }
-        return app;
-      });
-      try {
-        localStorage.setItem(`sfa_payment_status_${approvePaymentDni}`, "Validado");
-      } catch (e) {
-        console.warn(e);
-      }
-      onUpdateApplicants(updated);
-      notify("Pago de admisión del Postulante APROBADO con éxito, confirmado y cerrado.", "success");
-    } else {
-      const exists = enrollments.some((enr) => enr.studentDni === approvePaymentDni);
-      let updated: any[];
-      if (exists) {
-        updated = enrollments.map((enr) => {
-          if (enr.studentDni === approvePaymentDni) {
-            return { 
-              ...enr, 
-              paymentStatus: "Validado" as any,
-              paymentOperation: enr.paymentOperation || "VENTANILLA-CAJA",
-              academicStatus: (enr.academicStatus === "MATRICULADO" ? "MATRICULADO" : "ADMITIDO") as any 
-            };
-          }
-          return enr;
-        });
-      } else {
-        const app = applicants.find((a) => a.dni === approvePaymentDni);
-        const appDocs: any = app?.docs || {};
-        const isApproved = app?.folderStatus === "Approved" || app?.folderStatus === "Enrolled" || app?.admitted === "ADMITIDO" || app?.admitted === true;
-        const defaultStatus = isApproved ? ("Validado" as const) : ("Pendiente" as const);
-        const newEnrollmentRow = {
-          studentDni: approvePaymentDni,
-          programId: app?.programId || "electronica",
-          academicStatus: "ADMITIDO" as const,
-          docs: {
-            dniFile: appDocs.dniFile || { status: defaultStatus, fileName: `dni_${approvePaymentDni}.pdf` },
-            certificadoFile: appDocs.certificadoFile || { status: defaultStatus, fileName: `certificado_${approvePaymentDni}.pdf` },
-            partidaFile: appDocs.partidaFile || { status: defaultStatus, fileName: `partida_${approvePaymentDni}.pdf` },
-            fotoFile: appDocs.fotoFile || { status: defaultStatus, fileName: `foto_${approvePaymentDni}.jpg` }
-          },
-          paymentStatus: "Validado" as const,
-          paymentOperation: "VENTANILLA-CAJA"
-        };
-        updated = [...enrollments, newEnrollmentRow];
-      }
-      try {
-        localStorage.setItem("sfa_enrollments", JSON.stringify(updated));
-      } catch (e) {
-        console.warn(e);
-      }
-      onUpdateEnrollments(updated);
-      notify("¡Pago de Matrícula APROBADO con éxito! El estudiante se encuentra con pago validado y PENDIENTE DE MATRÍCULA.", "success");
-    }
-
-    setApprovePaymentModalOpen(false);
-    setApprovePaymentDni(null);
-  };
-
-  const handleApproveApplicantPayment = (applicantDni: string, approve: boolean) => {
-    if (approve) {
-      openApprovePaymentConfirm(applicantDni, "admision");
-      return;
-    }
-    const updated = applicants.map((app) => {
-      if (app.dni === applicantDni) {
-        return { 
-          ...app, 
-          paymentStatus: "Rechazado" as any,
-          paymentObservations: "" 
-        };
-      }
-      return app;
-    });
-
-    onUpdateApplicants(updated);
-    notify("Pago de admisión del Postulante RECHAZADO con éxito.", "info");
-  };
-
-  const handleApproveEnrollmentPayment = (studentDni: string, approve: boolean) => {
-    if (approve) {
-      openApprovePaymentConfirm(studentDni, "matricula");
-      return;
-    }
-    const updated = enrollments.map((enr) => {
-      if (enr.studentDni === studentDni) {
-        return { 
-          ...enr, 
-          paymentStatus: "Observado" as any,
-          academicStatus: "ADMITIDO" as any 
-        };
-      }
-      return enr;
-    });
-
-    onUpdateEnrollments(updated);
-    notify("Pago de Matrícula RECHAZADO/OBSERVADO con éxito.", "info");
-  };
-
-  const handleResetApplicantPayment = (applicantDni: string) => {
-    const updated = applicants.map((app) => {
-      if (app.dni === applicantDni) {
-        return { 
-          ...app, 
-          paymentStatus: "Pendiente" as any,
-          paymentObservations: "" 
-        };
-      }
-      return app;
-    });
-    onUpdateApplicants(updated);
-    notify("Estado del pago de examen restablecido a 'Pendiente' para su corrección.", "info");
-  };
-
-  const handleResetEnrollmentPayment = (studentDni: string) => {
-    const updated = enrollments.map((enr) => {
-      if (enr.studentDni === studentDni) {
-        const hasStudentVoucherOrOp = Boolean(
-          enr.paymentVoucherUrl ||
-          enr.paymentVoucherFileName ||
-          (enr.paymentOperation && enr.paymentOperation !== "VENTANILLA-CAJA")
-        );
-        return { 
-          ...enr, 
-          paymentStatus: (hasStudentVoucherOrOp ? "Pendiente" : "No Pagado") as any,
-          paymentOperation:
-            enr.paymentOperation === "VENTANILLA-CAJA" ? undefined : enr.paymentOperation,
-          academicStatus: "ADMITIDO" as any 
-        };
-      }
-      return enr;
-    });
-    onUpdateEnrollments(updated);
-    notify("Estado del pago de matrícula restablecido para su corrección.", "info");
-  };
-
 
   const handleConfirmMatricula = (studentDni: string, shift: "Mañana" | "Tarde" | "Noche", programId: any, groupId?: string) => {
     let effectiveGroupId = groupId;
@@ -489,7 +294,7 @@ export default function AdminDashboard({
     const currentPayStatus = existing?.paymentStatus || "No Pagado";
     if (currentPayStatus !== "Validado") {
       notify(
-        "Control de Recaudación (MAMC): El pago de matrícula de S/. 250.00 debe ser VALIDADO por la Oficina de Caja antes de matricular.",
+        "El pago de matrícula de S/ 250.00 debe estar VALIDADO por MAF antes de formalizar la matrícula.",
         "warning"
       );
       return;
@@ -905,7 +710,7 @@ export default function AdminDashboard({
         }}
         user={{
           name: "MAMC Directivo",
-          role: "Coordinación & Tesorería",
+          role: "Coordinación de Admisión",
           status: "DIRECTOR / MAMC",
         }}
         sections={[
@@ -925,17 +730,17 @@ export default function AdminDashboard({
                 active: activeTab === "secretaria"
               },
               {
-                label: "Caja & Tesorería",
+                label: "Seguimiento de Pagos MAF",
                 icon: <CreditCard className="w-4 h-4" />,
                 route: "caja_parent",
                 subItems: [
                   {
-                    label: "1. Control de Pagos",
+                    label: "1. Pagos de Admisión",
                     route: "caja_admision",
                     active: activeTab === "caja_admision"
                   },
                   {
-                    label: "2. Matrículas e Inscripciones",
+                    label: "2. Pagos de Matrícula",
                     route: "caja_regular",
                     active: activeTab === "caja_regular"
                   }
@@ -994,7 +799,7 @@ export default function AdminDashboard({
                 Consola de Admisión, Matrícula y Caja (MAMC)
               </h1>
               <p className="text-xs text-white/90 font-medium max-w-2xl">
-                Auditoría financiera de vouchers, revisión de expedientes digitales, programación de exámenes y emisión de fichas de matrícula.
+                Consulta de pagos validados por MAF, revisión de expedientes digitales, programación de exámenes y emisión de fichas de matrícula.
               </p>
             </div>
             <div className="shrink-0">
@@ -1009,11 +814,7 @@ export default function AdminDashboard({
             applicants={applicants}
             studentsList={studentsList}
             selectedPeriodId={selectedPeriodId}
-            renderPeriodSelector={renderPeriodSelector}
             triggerAdminPreview={triggerAdminPreview}
-            handleApproveApplicantPayment={handleApproveApplicantPayment}
-            openObservePaymentModal={openObservePaymentModal}
-            handleResetApplicantPayment={handleResetApplicantPayment}
           />
         )}
 
@@ -1024,10 +825,7 @@ export default function AdminDashboard({
             applicants={applicants}
             studentsList={studentsList}
             selectedPeriodId={selectedPeriodId}
-            renderPeriodSelector={renderPeriodSelector}
             triggerAdminPreview={triggerAdminPreview}
-            handleApproveEnrollmentPayment={handleApproveEnrollmentPayment}
-            handleResetEnrollmentPayment={handleResetEnrollmentPayment}
           />
         )}
 
@@ -1163,24 +961,6 @@ export default function AdminDashboard({
         )}
 
       </main>
-
-      {/* Observe Payment Modal */}
-      <ObservePaymentModal
-        isOpen={observePaymentModalOpen}
-        observePaymentReason={observePaymentReason}
-        setObservePaymentReason={setObservePaymentReason}
-        onClose={() => setObservePaymentModalOpen(false)}
-        onConfirm={handleConfirmObservePayment}
-      />
-
-      {/* Safety Confirmation Modal for Approving */}
-      <ApprovePaymentConfirmModal
-        isOpen={approvePaymentModalOpen}
-        approvePaymentDni={approvePaymentDni}
-        approvePaymentType={approvePaymentType}
-        onClose={() => setApprovePaymentModalOpen(false)}
-        onConfirm={handleConfirmAndCloseApprovePayment}
-      />
 
       {/* Dossier Inspection Modal */}
       <DossierInspectionModal

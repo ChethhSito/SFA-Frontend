@@ -13,6 +13,7 @@ import PageHeader from "../../ui/PageHeader";
 import Toast, { ToastNotice } from "../../ui/Toast";
 import { closeCourseGradesApi } from "../../../services/api";
 import { getTeacherSignature, generateTeacherSignaturePng } from "../../../utils/teacherSignature";
+import { resolveCourseComponentGrade } from "../../../utils/courseGrades";
 
 interface Props {
   course: Course;
@@ -118,41 +119,8 @@ export function CierreCurso({
     return effectiveStudents.map((std) => {
       const grades: Record<string, number | null> = {};
 
-      const regularHomeworks = courseAssignments.filter((a) =>
-        !a.title.startsWith("[Planilla] ") &&
-        a.kind !== "assessment" &&
-        !a.curricularComponent &&
-        !/\[PC\d+\]|PC\d+|EX_FINAL|EXAMEN|FINAL|TABLEROS|MONTAJE|SIMULACION|MEDICIONES|PRACT_FINAL/i.test(a.title)
-      );
-
       formula.variables.forEach((v) => {
-        let val: number | null = null;
-        if (v.id === "NPA") {
-          const studentGrades = regularHomeworks
-            .map((a) => a.submissions?.find((s) => s.studentDni === std.dni && typeof s.grade === "number")?.grade)
-            .filter((g): g is number => typeof g === "number");
-          if (studentGrades.length > 0) {
-            val = Number((studentGrades.reduce((a, b) => a + b, 0) / studentGrades.length).toFixed(1));
-          }
-        } else {
-          const matchingAsg = courseAssignments.find((a) =>
-            !a.title.startsWith("[Planilla] ") && (
-              a.curricularComponent === v.id ||
-              a.title.toUpperCase().includes(`[${v.id}]`) ||
-              a.title.toUpperCase().includes(v.id) ||
-              (v.id === "EX_FINAL" && /EX_FINAL|EXAMEN FINAL/i.test(a.title))
-            )
-          );
-          const sub = matchingAsg?.submissions?.find((s) => s.studentDni === std.dni && typeof s.grade === "number");
-          if (sub) {
-            val = sub.grade;
-          } else {
-            const planillaAsg = courseAssignments.find((a) => a.title === `[Planilla] ${v.id}`);
-            const planSub = planillaAsg?.submissions?.find((s) => s.studentDni === std.dni && typeof s.grade === "number");
-            if (planSub) val = planSub.grade;
-          }
-        }
-        grades[v.id] = val;
+        grades[v.id] = resolveCourseComponentGrade(courseAssignments, v.id, std.dni);
       });
 
       const hasAll = formula.variables.every((v) => grades[v.id] !== null && grades[v.id] !== undefined);
@@ -181,6 +149,8 @@ export function CierreCurso({
       };
     });
   }, [effectiveStudents, courseAssignments, formula.variables]);
+
+  const canCloseActa = studentSummaries.length > 0 && studentSummaries.every((student) => student.isComplete);
 
   // Estadísticas y niveles de desempeño institucionales
   const stats = useMemo(() => {
@@ -219,6 +189,10 @@ export function CierreCurso({
   // Digital Signature Action
   const handleSignActa = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCloseActa) {
+      notify("No se puede firmar el acta mientras existan alumnos con componentes NR o condición PENDIENTE.", "warning");
+      return;
+    }
     let validPin = "1234";
     try {
       const stored = localStorage.getItem(`sfa_teacher_profile_${teacherDni}`);
@@ -561,10 +535,12 @@ export function CierreCurso({
             <button
               type="button"
               onClick={() => setShowActaModal(true)}
-              className="w-full font-black text-xs py-3 px-4 uppercase tracking-wider bg-[#800521] hover:bg-[#68041a] text-white rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+              disabled={!isSigned && !canCloseActa}
+              title={!isSigned && !canCloseActa ? "Complete todas las calificaciones antes de firmar" : undefined}
+              className="w-full font-black text-xs py-3 px-4 uppercase tracking-wider bg-[#800521] hover:bg-[#68041a] text-white rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-[#800521]"
             >
               <FileSpreadsheet className="w-4 h-4 text-amber-300" />
-              <span>{isSigned ? "Ver Acta Firmada SFA" : "Firmar Acta Oficial SFA"}</span>
+              <span>{isSigned ? "Ver Acta Firmada SFA" : canCloseActa ? "Firmar Acta Oficial SFA" : "Completar Notas Pendientes"}</span>
             </button>
 
             <button

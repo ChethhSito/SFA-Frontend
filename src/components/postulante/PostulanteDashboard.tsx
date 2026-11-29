@@ -555,7 +555,7 @@ function PostulanteDashboardInner({
       };
       if (onUpdateEnrollment) onUpdateEnrollment(updatedEnr);
       setIsEditingMatricula(false);
-      notify("¡Operación de matrícula enviada! La oficina de caja validará el abono de S/. 250.00 a la brevedad.", "success");
+      notify("¡Operación de matrícula enviada! Tesorería MAF conciliará el abono de S/ 250.00.", "success");
     } else {
       if (!stagedMatriculaPreview) {
         notify("Por favor seleccione la foto de su voucher de depósito de matrícula.", "warning");
@@ -578,7 +578,7 @@ function PostulanteDashboardInner({
       setIsEditingMatricula(false);
       setStagedMatriculaFile("");
       setStagedMatriculaPreview("");
-      notify("¡Foto de voucher de matrícula enviada! La oficina de caja verificará el comprobante.", "success");
+      notify("¡Foto de voucher de matrícula enviada! Tesorería MAF verificará el comprobante mediante conciliación.", "success");
     }
   };
 

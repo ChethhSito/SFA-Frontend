@@ -1,32 +1,23 @@
 import React from "react";
-import { CreditCard, CheckCircle2, AlertTriangle, XCircle, Clock, Eye, RefreshCw, FileText, Check } from "lucide-react";
+import { CreditCard, CheckCircle2, AlertTriangle, Clock, Eye, FileText, ShieldCheck } from "lucide-react";
 import { Applicant, StudentPersonalData } from "../../../types";
 import { useAcademicCatalog } from "../../../context/AcademicCatalogContext";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../ui/Card";
 import PageHeader from "../../ui/PageHeader";
 import PageTransition from "../../ui/PageTransition";
-import Button from "../../ui/Button";
 
 interface CajaAdmisionTabProps {
   applicants: Applicant[];
   studentsList?: { [dni: string]: StudentPersonalData };
   selectedPeriodId: string;
-  renderPeriodSelector: () => React.ReactNode;
   triggerAdminPreview: (title: string, fileName: string, fileType: "image" | "receipt", customMeta?: any) => void;
-  handleApproveApplicantPayment: (applicantDni: string, approve: boolean) => void;
-  openObservePaymentModal: (dni: string) => void;
-  handleResetApplicantPayment: (applicantDni: string) => void;
 }
 
 export const CajaAdmisionTab: React.FC<CajaAdmisionTabProps> = ({
   applicants,
   studentsList = {},
   selectedPeriodId,
-  renderPeriodSelector,
   triggerAdminPreview,
-  handleApproveApplicantPayment,
-  openObservePaymentModal,
-  handleResetApplicantPayment,
 }) => {
   const { programs: ACADEMIC_PROGRAMS } = useAcademicCatalog();
 
@@ -41,18 +32,23 @@ export const CajaAdmisionTab: React.FC<CajaAdmisionTabProps> = ({
   return (
     <PageTransition id="caja_admision" className="space-y-6">
       <PageHeader
-        title="Derechos de Admisión - Oficina de Caja"
-        subtitle="Audite los recibos financieros de postulación virtuales (Tasa S/. 120.00)."
+        title="Seguimiento de Pagos de Admisión"
+        subtitle="Consulte el resultado financiero de la tasa S/ 120.00 conciliada exclusivamente por MAF."
         icon={<CreditCard className="w-6 h-6" />}
       />
+
+      <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900 flex items-start gap-2">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
+        <p><strong>Vista de consulta MAMC:</strong> el postulante registra su operación y MAF la valida u observa mediante conciliación bancaria. MAMC no modifica el estado financiero.</p>
+      </div>
 
       {/* Applicant Admission paid vouchers list */}
       <Card className="overflow-hidden border border-slate-200/90 shadow-sm mt-4">
         <CardHeader className="bg-slate-50/70 border-b border-slate-100 py-3.5 px-5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
-              <CardTitle className="text-sm font-black text-slate-800 tracking-tight">Validaciones para Examen de Admisión Directo/Ordinario</CardTitle>
-              <CardDescription className="text-xs text-slate-500 font-medium">Derechos de postulación pagados por postulantes virtuales (Tasa Oficial S/. 120.00)</CardDescription>
+              <CardTitle className="text-sm font-black text-slate-800 tracking-tight">Estados financieros para el examen de admisión</CardTitle>
+              <CardDescription className="text-xs text-slate-500 font-medium">Resultados sincronizados desde Tesorería MAF para la tasa oficial de S/ 120.00.</CardDescription>
             </div>
             <span className="self-start sm:self-auto px-2.5 py-1 rounded-full text-[10.5px] font-mono font-bold bg-slate-200 text-slate-700">
               {filteredApplicants.length} {filteredApplicants.length === 1 ? "registro" : "registros"}
@@ -69,7 +65,7 @@ export const CajaAdmisionTab: React.FC<CajaAdmisionTabProps> = ({
                   <th className="p-3.5">Comprobante / Voucher</th>
                   <th className="p-3.5 text-center">Tasa Base</th>
                   <th className="p-3.5 text-center">Estado Fiscal</th>
-                  <th className="p-3.5 text-center">Acción de Caja</th>
+                  <th className="p-3.5 text-center">Resultado MAF</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700 bg-white">
@@ -197,7 +193,7 @@ export const CajaAdmisionTab: React.FC<CajaAdmisionTabProps> = ({
                             </span>
                           ) : app.paymentStatus === "Rechazado" ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300 shadow-3xs">
-                              <XCircle className="w-3.5 h-3.5 text-rose-600" /> Rechazado
+                              <AlertTriangle className="w-3.5 h-3.5 text-rose-600" /> Rechazado
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 shadow-3xs">
@@ -208,41 +204,19 @@ export const CajaAdmisionTab: React.FC<CajaAdmisionTabProps> = ({
 
                         <td className="p-3.5 text-center whitespace-nowrap">
                           {!app.paymentOperation && !app.paymentVoucherUrl ? (
-                            <span className="text-[11px] font-semibold text-slate-400 italic">Sin pago registrado</span>
-                          ) : app.paymentStatus === "Pendiente" ? (
-                            <div className="flex items-center justify-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleApproveApplicantPayment(app.dni, true)}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-3xs transition-all hover:scale-105 active:scale-95 cursor-pointer"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Aprobar</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openObservePaymentModal(app.dni)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-rose-700 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer"
-                              >
-                                <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
-                                <span>Observar</span>
-                              </button>
-                            </div>
+                            <span className="text-[11px] font-semibold text-slate-400 italic">Esperando registro del postulante</span>
+                          ) : app.paymentStatus === "Validado" ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 shadow-3xs">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Confirmado por MAF
+                            </span>
+                          ) : app.paymentStatus === "Observado" || app.paymentStatus === "Rechazado" ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-black text-rose-800 bg-rose-50 px-2.5 py-1 rounded-md border border-rose-200">
+                              <AlertTriangle className="w-3.5 h-3.5 text-rose-600" /> Observado por MAF
+                            </span>
                           ) : (
-                            <div className="flex items-center justify-center gap-2">
-                              <span className="inline-flex items-center gap-1 text-[11px] font-black text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 shadow-3xs">
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Aprobado
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleResetApplicantPayment(app.dni)}
-                                className="text-[10px] uppercase font-bold text-slate-400 hover:text-amber-700 hover:bg-amber-50 border border-slate-200 rounded-md px-2 py-1 tracking-wider transition-colors cursor-pointer flex items-center gap-1"
-                                title="Restablecer estado del pago para reconsiderar"
-                              >
-                                <RefreshCw className="w-3 h-3" />
-                                <span>Restablecer</span>
-                              </button>
-                            </div>
+                            <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-800 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200">
+                              <Clock className="w-3.5 h-3.5 text-amber-600" /> Pendiente de conciliación MAF
+                            </span>
                           )}
                         </td>
                       </tr>

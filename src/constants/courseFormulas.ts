@@ -103,7 +103,7 @@ export const COURSE_FORMULAS: Record<string, CourseFormula> = {
 export const getCourseFormula = (code?: string): CourseFormula => {
   if (!code) return COURSE_FORMULAS["default"];
   if (COURSE_FORMULAS[code]) return COURSE_FORMULAS[code];
-  const clean = code.trim().toUpperCase();
+  const clean = code.trim().toUpperCase().replace(/^EEI-/, "EIND-");
   if (COURSE_FORMULAS[clean]) return COURSE_FORMULAS[clean];
   const prefix = clean.split("-").slice(0, 2).join("-");
   if (prefix && COURSE_FORMULAS[prefix]) return COURSE_FORMULAS[prefix];

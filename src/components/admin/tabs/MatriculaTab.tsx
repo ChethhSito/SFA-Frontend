@@ -653,7 +653,7 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = ({
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                          <AlertTriangle className="w-3 h-3" /> Caja: No Validado
+                          <AlertTriangle className="w-3 h-3" /> MAF: No Validado
                         </span>
                       )}
                     </div>
@@ -671,13 +671,13 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = ({
                     </div>
                     <div>
                       <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-100/70 px-2 py-0.5 rounded-full border border-amber-200">
-                        Control de Recaudación • Oficina de Caja
+                        Control de Recaudación • Tesorería MAF
                       </span>
                       <h3 className="text-base font-black text-slate-900 font-display mt-1">
                         Inscripción Bloqueada: Pago de Matrícula Pendiente
                       </h3>
                       <p className="text-xs text-slate-600 font-medium mt-1 leading-relaxed max-w-2xl">
-                        De acuerdo con las directivas de Admisión y Tesorería, el ingresante debe registrar y tener debidamente validado su comprobante de pago de derecho de matrícula regular por el importe de <strong className="text-slate-900 font-black">S/. 250.00</strong> antes de la emisión de su ficha de matrícula y asignación de asignaturas.
+                        El ingresante debe registrar su operación y obtener la validación de Tesorería MAF por el importe de <strong className="text-slate-900 font-black">S/ 250.00</strong> antes de la emisión de su ficha de matrícula y asignación de asignaturas.
                       </p>
                     </div>
                   </div>
@@ -686,7 +686,7 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = ({
                   <div className="bg-slate-50 rounded-xl p-5 border border-slate-200/80 space-y-3">
                     <h4 className="text-[11px] font-black uppercase tracking-wider text-slate-700 flex items-center gap-2">
                       <CreditCard className="w-3.5 h-3.5 text-[#9F062A]" />
-                      Estado del Trámite en Caja
+                      Estado del Trámite en MAF
                     </h4>
                     
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
@@ -705,7 +705,7 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = ({
                       </div>
 
                       <div className="bg-white p-3 rounded-lg border border-slate-200">
-                        <span className="text-[10px] font-bold text-slate-400 block uppercase">Estado en Caja</span>
+                        <span className="text-[10px] font-bold text-slate-400 block uppercase">Estado en MAF</span>
                         <span className={`text-[11px] font-black mt-0.5 block ${
                           existingEnrollment?.paymentStatus === "Pendiente" 
                             ? "text-amber-700" 
@@ -720,10 +720,10 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = ({
                     </div>
                   </div>
 
-                  {/* Acciones para resolver el bloqueo dirigiendo a Caja */}
+                  {/* Consulta del estado financiero recibido desde MAF */}
                   <div className="pt-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-slate-100">
                     <p className="text-[11px] text-slate-500 font-medium">
-                      Para matricular al ingresante, la tasa de matrícula regular (S/. 250.00) debe ser validada exclusivamente por la Oficina de Caja & Tesorería.
+                      Para matricular al ingresante, la tasa de matrícula regular (S/ 250.00) debe ser conciliada y validada exclusivamente por MAF.
                     </p>
 
                     {onNavigateToCajaMatriculas && (
@@ -733,7 +733,7 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = ({
                         className="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider text-white bg-[#9F062A] hover:bg-[#800521] transition-all flex items-center justify-center gap-1.5 shadow-sm cursor-pointer shrink-0"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Ir a Matrículas en Caja</span>
+                        <span>Consultar estado MAF</span>
                       </button>
                     )}
                   </div>

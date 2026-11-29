@@ -1,17 +1,14 @@
 import React, { useState } from "react";
 import {
   CreditCard,
-  FileCheck,
   AlertTriangle,
   X,
   CheckCircle2,
-  AlertCircle,
   Eye,
   FileText,
-  Search,
   Building,
-  Calendar,
-  Receipt
+  Receipt,
+  ShieldCheck,
 } from "lucide-react";
 import { Enrollment } from "../../../types";
 import { ProcessedStudent } from "../mgeTypes";
@@ -19,19 +16,13 @@ import { ProcessedStudent } from "../mgeTypes";
 interface Props {
   processedStudents: ProcessedStudent[];
   enrollments: Enrollment[];
-  onUpdatePaymentStatus: (dni: string, status: "Validado" | "Observado") => void;
-  onRegisterOperation: (dni: string, operation: string) => void;
 }
 
 export default function MgePagosTab({
   processedStudents,
   enrollments,
-  onUpdatePaymentStatus,
-  onRegisterOperation,
 }: Props) {
-  const [operations, setOperations] = useState<Record<string, string>>({});
   const [auditingStudent, setAuditingStudent] = useState<ProcessedStudent | null>(null);
-  const [obsReason, setObsReason] = useState<string>("Importe arancelario no coincide con el tarifario oficial (S/ 250.00)");
 
   const activeEnrollmentForAudit = auditingStudent
     ? enrollments.find((e) => e.studentDni === auditingStudent.dni)
@@ -39,19 +30,6 @@ export default function MgePagosTab({
 
   const handleOpenAudit = (st: ProcessedStudent) => {
     setAuditingStudent(st);
-    setObsReason("Importe arancelario no coincide con el tarifario oficial (S/ 250.00)");
-  };
-
-  const handleConfirmValidar = () => {
-    if (!auditingStudent) return;
-    onUpdatePaymentStatus(auditingStudent.dni, "Validado");
-    setAuditingStudent(null);
-  };
-
-  const handleConfirmObservar = () => {
-    if (!auditingStudent) return;
-    onUpdatePaymentStatus(auditingStudent.dni, "Observado");
-    setAuditingStudent(null);
   };
 
   // Contadores
@@ -61,17 +39,17 @@ export default function MgePagosTab({
 
   return (
     <div className="space-y-6 text-left font-sans">
-      {/* Banner Institucional de Auditoría Financiera */}
+      {/* Banner Institucional de seguimiento financiero */}
       <div className="bg-gradient-to-r from-[#800521] via-slate-900 to-slate-900 text-white rounded-2xl p-5 shadow-sm border-b-4 border-amber-500 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <CreditCard className="w-5 h-5 text-amber-400" />
             <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-white">
-              Auditoría y Validación Financiera de Matrículas Semestrales
+              Seguimiento Financiero de Matrículas Semestrales
             </h2>
           </div>
           <p className="text-[11px] text-white/80 max-w-2xl leading-relaxed">
-            Verificación y conciliación de comprobantes de pago de matrícula regular (S/ 250.00) registrados por los estudiantes contra el extracto bancario de la cuenta recaudadora institucional.
+            Consulta de los comprobantes de matrícula regular (S/ 250.00) y del resultado de conciliación informado exclusivamente por Tesorería MAF.
           </p>
         </div>
 
@@ -98,7 +76,7 @@ export default function MgePagosTab({
           <div className="flex items-center gap-2">
             <Receipt className="w-4 h-4 text-amber-400" />
             <span className="font-extrabold text-xs uppercase tracking-wider font-mono">
-              Bandeja de Conciliación de Pagos • Periodo 2026-I
+              Consulta de Pagos Confirmados por MAF • Periodo 2026-I
             </span>
           </div>
           <span className="text-[10px] text-slate-300 font-bold font-mono">
@@ -114,7 +92,7 @@ export default function MgePagosTab({
                 <th className="px-5 py-3.5">Concepto y Arancel</th>
                 <th className="px-5 py-3.5">Comprobante / Operación</th>
                 <th className="px-5 py-3.5 text-center">Estado de Conciliación</th>
-                <th className="px-5 py-3.5 text-right">Acciones de Auditoría</th>
+                <th className="px-5 py-3.5 text-right">Consulta</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -158,13 +136,13 @@ export default function MgePagosTab({
                             type="button"
                             onClick={() => handleOpenAudit(st)}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-mono font-bold text-xs transition-colors cursor-pointer group"
-                            title="Haga clic para auditar e inspeccionar el comprobante"
+                            title="Ver el comprobante registrado"
                           >
                             <FileText className="w-3.5 h-3.5 text-blue-700 group-hover:scale-110 transition-transform" />
                             <span className="underline decoration-blue-400">{operation}</span>
                           </button>
                           <span className="text-[9px] text-slate-400 block font-medium">
-                            Comprobante adjuntado para auditoría
+                            Comprobante enviado a conciliación MAF
                           </span>
                         </div>
                       ) : (
@@ -172,32 +150,7 @@ export default function MgePagosTab({
                           <span className="text-slate-400 italic text-[11px] font-mono block">
                             Sin comprobante registrado
                           </span>
-                          {st.enrolled && (
-                            <form
-                              className="mt-2 flex items-center gap-1.5"
-                              onSubmit={(event) => {
-                                event.preventDefault();
-                                onRegisterOperation(st.dni, operations[st.dni] || "");
-                              }}
-                            >
-                              <input
-                                type="text"
-                                required
-                                maxLength={100}
-                                placeholder="N° de Operación Bancaria"
-                                value={operations[st.dni] || ""}
-                                onChange={(event) => setOperations((prev) => ({ ...prev, [st.dni]: event.target.value }))}
-                                className="w-40 rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-mono font-bold focus:outline-none focus:ring-1 focus:ring-[#800521]"
-                              />
-                              <button
-                                type="submit"
-                                disabled={!operations[st.dni]?.trim()}
-                                className="rounded-lg bg-slate-800 hover:bg-slate-900 px-2.5 py-1 text-xs font-bold text-white disabled:bg-slate-200 disabled:text-slate-500 cursor-pointer"
-                              >
-                                Asignar
-                              </button>
-                            </form>
-                          )}
+                          {st.enrolled && <span className="mt-1 block text-[9px] font-semibold text-slate-500">El estudiante debe registrar la operación desde su portal.</span>}
                         </div>
                       )}
                     </td>
@@ -221,7 +174,7 @@ export default function MgePagosTab({
                       )}
                     </td>
 
-                    {/* Acciones Directas */}
+                    {/* Consulta del comprobante */}
                     <td className="px-5 py-3.5 text-right">
                       <div className="flex justify-end gap-2">
                         {hasVoucher ? (
@@ -230,8 +183,8 @@ export default function MgePagosTab({
                             onClick={() => handleOpenAudit(st)}
                             className="px-3 py-1.5 bg-[#800521] hover:bg-[#66041a] text-white font-black text-[10.5px] uppercase tracking-wider rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                           >
-                            <FileCheck className="w-3.5 h-3.5" />
-                            <span>Auditar Pago</span>
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>Ver comprobante</span>
                           </button>
                         ) : (
                           <span className="text-slate-400 text-xs italic">Requiere comprobante</span>
@@ -246,7 +199,7 @@ export default function MgePagosTab({
         </div>
       </div>
 
-      {/* MODAL INSTITUCIONAL DE AUDITORÍA Y VERIFICACIÓN DE COMPROBANTE */}
+      {/* Modal de consulta del comprobante y el estado recibido desde MAF */}
       {auditingStudent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
           <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[90vh]">
@@ -256,10 +209,10 @@ export default function MgePagosTab({
                 <Receipt className="w-4 h-4 text-amber-400" />
                 <div>
                   <h3 className="font-extrabold text-xs sm:text-sm uppercase tracking-wider text-white">
-                    Auditoría de Comprobante de Pago
+                    Consulta de Comprobante de Pago
                   </h3>
                   <span className="text-[9.5px] text-white/80 font-mono">
-                    Tesorería y Secretaría Académica • Conciliación Bancaria
+                    Estado financiero informado por Tesorería MAF
                   </span>
                 </div>
               </div>
@@ -347,29 +300,9 @@ export default function MgePagosTab({
                 )}
               </div>
 
-              {/* Selector de Observación (por si no procede) */}
-              <div>
-                <label className="block font-black text-slate-700 uppercase tracking-wider text-[9.5px] mb-1">
-                  En caso de requerir observación, indique la causal:
-                </label>
-                <select
-                  value={obsReason}
-                  onChange={(e) => setObsReason(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 bg-white shadow-2xs focus:ring-1 focus:ring-[#800521]"
-                >
-                  <option value="Importe arancelario no coincide con el tarifario oficial (S/ 250.00)">
-                    Importe arancelario no coincide con el tarifario oficial (S/ 250.00)
-                  </option>
-                  <option value="Número de operación no figura en el extracto de cuenta institucional">
-                    Número de operación no figura en el extracto de cuenta institucional
-                  </option>
-                  <option value="Comprobante ilegible, incompleto o con enmendaduras">
-                    Comprobante ilegible, incompleto o con enmendaduras
-                  </option>
-                  <option value="Comprobante ya fue utilizado en otra matrícula o periodo anterior">
-                    Comprobante ya fue utilizado en otra matrícula o periodo anterior
-                  </option>
-                </select>
+              <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sky-900 flex items-start gap-2">
+                <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-sky-700" />
+                <p className="font-semibold">MGE consulta este resultado para gestionar la matrícula y el expediente. Cualquier validación u observación debe realizarse en MAF.</p>
               </div>
             </div>
 
@@ -383,24 +316,10 @@ export default function MgePagosTab({
                 Cerrar
               </button>
 
-              <div className="flex items-center gap-2 order-1 sm:order-2">
-                <button
-                  type="button"
-                  onClick={handleConfirmObservar}
-                  className="px-3.5 py-1.5 bg-rose-700 hover:bg-rose-800 text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5"
-                >
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  <span>Observar</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmValidar}
-                  className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Aprobar y Validar</span>
-                </button>
-              </div>
+              <span className={`order-1 sm:order-2 inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[10px] font-black uppercase ${auditingStudent.paymentStatus === "Validado" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : auditingStudent.paymentStatus === "Observado" ? "border-rose-200 bg-rose-50 text-rose-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+                {auditingStudent.paymentStatus === "Validado" ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+                Estado MAF: {auditingStudent.paymentStatus || "Pendiente"}
+              </span>
             </div>
           </div>
         </div>

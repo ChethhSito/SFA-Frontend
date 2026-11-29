@@ -146,7 +146,7 @@ export const PagosTab: React.FC<PagosTabProps> = React.memo(({
 
               <div className="flex gap-3 text-xs bg-slate-50/80 p-3.5 rounded-xl border border-slate-100/90 hover:bg-slate-50 transition-colors">
                 <span className="font-black text-[#8B0020] text-xs font-mono shrink-0 select-none bg-white w-6 h-6 rounded-lg flex items-center justify-center border border-slate-200 shadow-2xs">03</span>
-                <p className="text-slate-700 font-bold leading-relaxed text-[11px]">Tesorería verificará su comprobante en un plazo máximo de 24 horas hábiles.</p>
+                <p className="text-slate-700 font-bold leading-relaxed text-[11px]">Tesorería MAF conciliará su comprobante con el reporte bancario simulado.</p>
               </div>
             </div>
           </div>

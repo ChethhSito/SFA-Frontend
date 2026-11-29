@@ -7,7 +7,9 @@ import {
   FileDown,
   Filter,
   UserCheck,
-  BookOpen
+  BookOpen,
+  FileCheck2,
+  RotateCcw
 } from "lucide-react";
 import { useAcademicCatalog } from "../../../context/AcademicCatalogContext";
 import { Course, CourseAssignment } from "../../../types";
@@ -16,6 +18,13 @@ import { recordedHistory } from "../../../utils/mgeReports";
 import { createHistoryPdf } from "../../../utils/historyPdf";
 import { academicToday } from "../../../utils/attendance";
 import { MgeSimularCicloModal } from "../modals/MgeSimularCicloModal";
+import {
+  DemoEgressCertificate,
+  downloadDemoEgressCertificate,
+  getDemoEgressCertificate,
+  issueDemoEgressCertificate,
+  removeDemoEgressCertificate,
+} from "../../../utils/demoEgressCertificate";
 
 interface Props {
   processedStudents: ProcessedStudent[];
@@ -130,6 +139,7 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
   const [showSimulateCiclo1Modal, setShowSimulateCiclo1Modal] = useState(false);
   const [cycleFilter, setCycleFilter] = useState<number | "ALL">("ALL");
   const [cycle1SimState, setCycle1SimState] = useState(0);
+  const [demoCertificate, setDemoCertificate] = useState<DemoEgressCertificate | null>(null);
 
   const student = processedStudents.find((row) => row.dni === selectedHistoryDni);
 
@@ -148,11 +158,19 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
 
   const isStudentPromoted = student ? !!promotedState[student.dni] : false;
 
+  React.useEffect(() => {
+    setDemoCertificate(student ? getDemoEgressCertificate(student.dni) : null);
+  }, [student?.dni]);
+
   const toggleStudentPromotion = () => {
     if (!student) return;
     const nextVal = !isStudentPromoted;
     setPromotedState((prev) => ({ ...prev, [student.dni]: nextVal }));
     localStorage.setItem(`sfa_student_promoted_${student.dni}`, String(nextVal));
+    if (!nextVal) {
+      removeDemoEgressCertificate(student.dni);
+      setDemoCertificate(null);
+    }
   };
 
   const realRows = useMemo(() => student ? recordedHistory(student, courses, assignments) : [], [student, courses, assignments]);
@@ -324,11 +342,11 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
     return {
       totalCourses,
       approvedCourses,
-      approvedCredits,
+      approvedCredits: isStudentPromoted ? 120 : approvedCredits,
       weightedAvg,
-      progressPercent
+      progressPercent: isStudentPromoted ? 100 : progressPercent
     };
-  }, [sanitizedRows]);
+  }, [isStudentPromoted, sanitizedRows]);
 
   const effectiveStatus = isStudentPromoted ? "Egresado / Apto Titulación" : (student?.academicStatus || "Regular");
   const program = programs.find((row) => row.id === student?.programId)?.name || (student?.programId === "electricidad_industrial" ? "Electricidad Industrial" : student?.programId || "Electricidad Industrial");
@@ -345,6 +363,26 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
       setPrintError("No se pudo generar el PDF del historial oficial. Intente nuevamente.");
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const issueDemoCertificate = () => {
+    if (!student || !isStudentPromoted) return;
+    const saved = issueDemoEgressCertificate({
+      studentDni: student.dni,
+      studentName: `${student.name} ${student.lastName}`,
+      program,
+    });
+    setDemoCertificate(saved);
+  };
+
+  const downloadDemoCertificate = async () => {
+    if (!demoCertificate) return;
+    setPrintError("");
+    try {
+      await downloadDemoEgressCertificate(demoCertificate);
+    } catch {
+      setPrintError("No se pudo generar la constancia de egreso de demostración.");
     }
   };
 
@@ -473,6 +511,71 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
                 {printError}
               </p>
             ) : null}
+          </section>
+
+          <section className={`rounded-2xl border p-5 shadow-xs ${
+            demoCertificate
+              ? "border-emerald-300 bg-emerald-50/70"
+              : isStudentPromoted
+                ? "border-amber-300 bg-amber-50/70"
+                : "border-slate-200 bg-white"
+          }`}>
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  demoCertificate ? "bg-emerald-700 text-white" : "bg-slate-900 text-amber-400"
+                }`}>
+                  <FileCheck2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-widest font-mono text-slate-500">
+                    Etapa final de demostración
+                  </p>
+                  <h3 className="text-base font-black text-slate-900">Constancia de Egreso</h3>
+                  <p className="text-xs text-slate-600 mt-1 max-w-3xl">
+                    {demoCertificate
+                      ? `Documento ${demoCertificate.number} emitido localmente. El alumno ya puede verlo y descargarlo desde Cierre / Egreso.`
+                      : isStudentPromoted
+                        ? "Los seis ciclos, 120 créditos y EFSRT están aprobados en la vista demo. Ya puede simular la emisión del documento final."
+                        : "Primero active Vista demo: plan completo (local) para habilitar la emisión de prueba."}
+                  </p>
+                  <p className="text-[10px] font-bold text-amber-800 mt-2">
+                    Documento de demostración sin validez oficial. Se conserva únicamente en este navegador.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                {!demoCertificate ? (
+                  <button
+                    type="button"
+                    disabled={!isStudentPromoted}
+                    onClick={issueDemoCertificate}
+                    className="rounded-xl bg-[#800521] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-sm transition hover:bg-[#9F062A] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Emitir constancia demo
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => { void downloadDemoCertificate(); }}
+                      className="rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-sm transition hover:bg-emerald-800"
+                    >
+                      Descargar PDF demo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { removeDemoEgressCertificate(student.dni); setDemoCertificate(null); }}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-black uppercase tracking-wider text-slate-700 transition hover:bg-slate-50"
+                      title="Eliminar solo la constancia local para repetir la demostración"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      <span className="sr-only">Reiniciar emisión demo</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
           </section>
 
           {/* 4 Summary Curricular KPI Cards */}

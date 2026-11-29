@@ -406,30 +406,6 @@ export default function MgeDashboard({
     triggerNotification(`Carrera del alumno reasignada exitosamente.`);
   };
 
-  // ── Handlers: Pagos ───────────────────────────────────────────────────────
-  const handleRegisterPaymentOperation = async (dni: string, rawOperation: string) => {
-    const operation = rawOperation.trim();
-    if (!operation || operation.length > 100) {
-      triggerNotification("Ingrese un número de operación válido (máximo 100 caracteres).", "warning");
-      return;
-    }
-    if (!enrollments.some((enrollment) => enrollment.studentDni === dni)) {
-      triggerNotification("Primero registre la matrícula del estudiante.", "warning");
-      return;
-    }
-    if (!await persistEnrollment(dni, { paymentOperation: operation, paymentStatus: "Pendiente" })) return;
-    triggerNotification("Operación registrada. Revisa el pago y luego pulsa Validar.");
-  };
-
-  const handleUpdatePaymentStatus = async (dni: string, status: "Validado" | "Observado") => {
-    if (status === "Validado" && !enrollments.find((enrollment) => enrollment.studentDni === dni)?.paymentOperation?.trim()) {
-      triggerNotification("No hay una operación de pago registrada para validar.", "warning");
-      return;
-    }
-    if (!await persistEnrollment(dni, { paymentStatus: status })) return;
-    triggerNotification(`Pago de matrícula ${status === "Validado" ? "VALIDADO con éxito y habilitado" : "OBSERVADO por tesorería"}.`);
-  };
-
   // ── Handlers: Notas ───────────────────────────────────────────────────────
   const handleGradeChange = (dni: string, value: string) => {
     if (!value.trim()) {
@@ -837,8 +813,6 @@ export default function MgeDashboard({
             <MgePagosTab
               processedStudents={processedStudents}
               enrollments={enrollments}
-              onUpdatePaymentStatus={(dni, status) => { void runSave(() => handleUpdatePaymentStatus(dni, status)); }}
-              onRegisterOperation={(dni, operation) => { void runSave(() => handleRegisterPaymentOperation(dni, operation)); }}
             />
           )}
 

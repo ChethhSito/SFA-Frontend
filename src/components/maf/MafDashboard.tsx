@@ -237,9 +237,14 @@ export default function MafDashboard({ onLogout, onGoToPortal }: MafDashboardPro
             let status: MafObligation["status"] = "Pendiente";
             if (app.paymentStatus === "Validado" || app.paymentStatus === "VERIFICADO") {
               status = "Validado";
+            } else if (app.paymentStatus === "Observado" || app.paymentStatus === "Rechazado") {
+              status = "Observado";
             } else if (app.paymentStatus === "POR_VERIFICAR" || app.paymentStatus === "En Proceso" || app.paymentStatus === "Pagado" || app.paymentStatus === "Pendiente") {
               status = "En Proceso";
             }
+
+            const admissionPaymentDate = app.paymentDate || app.updatedAt?.slice?.(0, 10) || new Date().toISOString().split("T")[0];
+            const admissionOperation = app.paymentOperation || "";
 
             if (!existingAdm && admissionRate) {
               updatedObls.push({
@@ -256,18 +261,41 @@ export default function MafDashboard({ onLogout, onGoToPortal }: MafDashboardPro
                 dateCreated: app.createdAt || new Date().toISOString().split("T")[0],
                 voucherRegistered: !!app.paymentOperation,
                 voucherDetails: {
-                  operationNumber: app.paymentOperation || "",
+                  operationNumber: admissionOperation,
                   bankName: "Banco de la Nación",
-                  paymentDate: app.paymentDate || new Date().toISOString().split("T")[0],
+                  paymentDate: admissionPaymentDate,
                   amountPaid: admissionRate.amount,
-                  observations: app.notes || "Pago registrado en portal de admisión MAMC"
+                  observations: app.paymentObservations || app.notes || "Pago registrado por el postulante"
                 }
               });
               changed = true;
-            } else if (existingAdm.status !== status) {
-              existingAdm.status = status;
-              existingAdm.voucherRegistered = !!app.paymentOperation || !!app.voucherCode || status === 'Validado';
-              changed = true;
+            } else if (existingAdm && admissionRate) {
+              const nextVoucherRegistered = !!admissionOperation || !!app.voucherCode || status === "Validado";
+              if (
+                existingAdm.status !== status ||
+                existingAdm.studentName !== fullName ||
+                existingAdm.amount !== admissionRate.amount ||
+                existingAdm.finalAmount !== admissionRate.amount ||
+                existingAdm.voucherRegistered !== nextVoucherRegistered ||
+                existingAdm.voucherDetails?.operationNumber !== admissionOperation ||
+                existingAdm.voucherDetails?.paymentDate !== admissionPaymentDate ||
+                existingAdm.voucherDetails?.amountPaid !== admissionRate.amount
+              ) {
+                existingAdm.status = status;
+                existingAdm.studentName = fullName;
+                existingAdm.amount = admissionRate.amount;
+                existingAdm.finalAmount = admissionRate.amount;
+                existingAdm.voucherRegistered = nextVoucherRegistered;
+                existingAdm.voucherDetails = {
+                  ...existingAdm.voucherDetails,
+                  operationNumber: admissionOperation,
+                  bankName: "Banco de la Nación",
+                  paymentDate: admissionPaymentDate,
+                  amountPaid: admissionRate.amount,
+                  observations: app.paymentObservations || app.notes || "Pago registrado por el postulante",
+                };
+                changed = true;
+              }
             }
           });
 
@@ -280,9 +308,14 @@ export default function MafDashboard({ onLogout, onGoToPortal }: MafDashboardPro
             let status: MafObligation["status"] = "Pendiente";
             if (enr.paymentStatus === "Validado") {
               status = "Validado";
+            } else if (enr.paymentStatus === "Observado" || enr.paymentStatus === "Rechazado") {
+              status = "Observado";
             } else if (enr.paymentStatus === "POR_VERIFICAR" || enr.paymentStatus === "En Proceso" || enr.paymentStatus === "Pagado" || enr.paymentStatus === "Pendiente") {
               status = "En Proceso";
             }
+
+            const enrollmentPaymentDate = enr.paymentDate || enr.updatedAt?.slice?.(0, 10) || enr.enrollmentDate || new Date().toISOString().split("T")[0];
+            const enrollmentOperation = enr.paymentOperation || "";
 
             if (!existingMat && enrollmentRate) {
               updatedObls.push({
@@ -299,18 +332,41 @@ export default function MafDashboard({ onLogout, onGoToPortal }: MafDashboardPro
                 dateCreated: enr.enrollmentDate || new Date().toISOString().split("T")[0],
                 voucherRegistered: !!enr.paymentOperation,
                 voucherDetails: {
-                  operationNumber: enr.paymentOperation || "",
+                  operationNumber: enrollmentOperation,
                   bankName: "Banco de la Nación",
-                  paymentDate: enr.enrollmentDate || new Date().toISOString().split("T")[0],
+                  paymentDate: enrollmentPaymentDate,
                   amountPaid: enrollmentRate.amount,
-                  observations: "Matrícula procesada en portal MAMC/MGE"
+                  observations: enr.paymentObservations || "Pago registrado por el ingresante"
                 }
               });
               changed = true;
-            } else if (existingMat.status !== status) {
-              existingMat.status = status;
-              existingMat.voucherRegistered = !!enr.paymentOperation || status === 'Validado';
-              changed = true;
+            } else if (existingMat && enrollmentRate) {
+              const nextVoucherRegistered = !!enrollmentOperation || status === "Validado";
+              if (
+                existingMat.status !== status ||
+                existingMat.studentName !== fullName ||
+                existingMat.amount !== enrollmentRate.amount ||
+                existingMat.finalAmount !== enrollmentRate.amount ||
+                existingMat.voucherRegistered !== nextVoucherRegistered ||
+                existingMat.voucherDetails?.operationNumber !== enrollmentOperation ||
+                existingMat.voucherDetails?.paymentDate !== enrollmentPaymentDate ||
+                existingMat.voucherDetails?.amountPaid !== enrollmentRate.amount
+              ) {
+                existingMat.status = status;
+                existingMat.studentName = fullName;
+                existingMat.amount = enrollmentRate.amount;
+                existingMat.finalAmount = enrollmentRate.amount;
+                existingMat.voucherRegistered = nextVoucherRegistered;
+                existingMat.voucherDetails = {
+                  ...existingMat.voucherDetails,
+                  operationNumber: enrollmentOperation,
+                  bankName: "Banco de la Nación",
+                  paymentDate: enrollmentPaymentDate,
+                  amountPaid: enrollmentRate.amount,
+                  observations: enr.paymentObservations || "Pago registrado por el ingresante",
+                };
+                changed = true;
+              }
             }
           });
 

@@ -1,20 +1,16 @@
 import React from "react";
-import { CreditCard, CheckCircle2, AlertTriangle, Clock, Eye, RefreshCw, FileText } from "lucide-react";
+import { CreditCard, CheckCircle2, AlertTriangle, Clock, Eye, FileText, ShieldCheck } from "lucide-react";
 import { Enrollment, Applicant, StudentPersonalData } from "../../../types";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../ui/Card";
 import PageHeader from "../../ui/PageHeader";
 import PageTransition from "../../ui/PageTransition";
-import Button from "../../ui/Button";
 
 interface CajaRegularTabProps {
   enrollments: Enrollment[];
   applicants: Applicant[];
   studentsList: { [dni: string]: StudentPersonalData };
   selectedPeriodId: string;
-  renderPeriodSelector: () => React.ReactNode;
   triggerAdminPreview: (title: string, fileName: string, fileType: "image" | "receipt", customMeta?: any) => void;
-  handleApproveEnrollmentPayment: (studentDni: string, approve: boolean) => void;
-  handleResetEnrollmentPayment: (studentDni: string) => void;
 }
 
 export const CajaRegularTab: React.FC<CajaRegularTabProps> = ({
@@ -22,26 +18,28 @@ export const CajaRegularTab: React.FC<CajaRegularTabProps> = ({
   applicants,
   studentsList,
   selectedPeriodId,
-  renderPeriodSelector,
   triggerAdminPreview,
-  handleApproveEnrollmentPayment,
-  handleResetEnrollmentPayment,
 }) => {
   return (
     <PageTransition id="caja_regular" className="space-y-6">
       <PageHeader
-        title="Matrículas e Inscripciones Semestrales - Oficina de Caja"
-        subtitle="Audite las tasas de S/. 250 de matrícula regular y registre la conformidad del pago de ingresantes y alumnos."
+        title="Seguimiento de Pagos de Matrícula"
+        subtitle="Consulte el resultado de la tasa S/ 250.00 conciliada exclusivamente por MAF antes de formalizar la matrícula."
         icon={<CreditCard className="w-6 h-6" />}
       />
+
+      <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs text-sky-900 flex items-start gap-2">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
+        <p><strong>Vista de consulta MAMC:</strong> MAF valida u observa el pago MAT01. MAMC solo formaliza la matrícula cuando el estado recibido es Validado.</p>
+      </div>
 
       {/* Students matricula regular semester paid vouchers lists */}
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>Validaciones de Matrícula Regular e Inscripción</CardTitle>
+            <CardTitle>Estados financieros de matrícula regular</CardTitle>
             <CardDescription>
-              Inscripciones para el periodo ordinario de ingresantes y estudiantes admitidos (Tasa S/. 250.00)
+              Resultados sincronizados desde Tesorería MAF para ingresantes y estudiantes admitidos (tasa S/ 250.00).
             </CardDescription>
           </div>
         </CardHeader>
@@ -56,7 +54,7 @@ export const CajaRegularTab: React.FC<CajaRegularTabProps> = ({
                   <th className="p-4 text-left">Derecho Regular</th>
                   <th className="p-4 text-left">Estado Pago</th>
                   <th className="p-4 text-left">Ficha Matrícula</th>
-                  <th className="p-4 text-center">Acción Fiscal</th>
+                  <th className="p-4 text-center">Resultado MAF</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700 bg-white">
@@ -236,54 +234,20 @@ export const CajaRegularTab: React.FC<CajaRegularTabProps> = ({
                         <td className="p-4 text-center">
                           {!hasPaymentSubmitted ? (
                             <span className="text-[10px] font-semibold text-slate-500">
-                              Sin pago registrado
+                              Esperando registro del estudiante
                             </span>
-                          ) : effectivePaymentStatus === "Pendiente" ? (
-                            <div className="flex gap-1.5 justify-center">
-                              <Button
-                                onClick={() => handleApproveEnrollmentPayment(enr.studentDni, true)}
-                                variant="primary"
-                                size="sm"
-                                className="font-bold tracking-wider"
-                              >
-                                Validar S/.250
-                              </Button>
-                              <Button
-                                onClick={() => handleApproveEnrollmentPayment(enr.studentDni, false)}
-                                variant="outline"
-                                size="sm"
-                                className="font-bold tracking-wider text-rose-700 border-rose-200 hover:bg-rose-50"
-                              >
-                                Rechazar
-                              </Button>
-                            </div>
                           ) : effectivePaymentStatus === "Validado" ? (
-                            <div className="flex flex-col items-center gap-1">
-                              <span className="text-emerald-700 font-bold text-[10px] uppercase tracking-wider flex items-center gap-1">
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Verificado
-                              </span>
-                              <button
-                                onClick={() => handleResetEnrollmentPayment(enr.studentDni)}
-                                className="text-[8.5px] uppercase font-sans font-bold bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded px-2 py-0.5 tracking-wider transition-colors cursor-pointer flex items-center gap-1"
-                                title="Restablecer para poder corregir o cambiar de estado"
-                              >
-                                <RefreshCw className="w-3 h-3" />
-                                <span>Restablecer</span>
-                              </button>
-                            </div>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Confirmado por MAF
+                            </span>
+                          ) : effectivePaymentStatus === "Observado" ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-rose-700 bg-rose-50 px-2.5 py-1 rounded-md border border-rose-200">
+                              <AlertTriangle className="w-3.5 h-3.5 text-rose-600" /> Observado por MAF
+                            </span>
                           ) : (
-                            <div className="flex items-center justify-center gap-2">
-                              <span className="text-rose-700 font-black text-[10px] uppercase tracking-wider">
-                                Observado
-                              </span>
-                              <button
-                                onClick={() => handleResetEnrollmentPayment(enr.studentDni)}
-                                className="text-[8.5px] uppercase font-sans font-bold bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded px-2 py-0.5 tracking-wider transition-colors cursor-pointer flex items-center gap-1"
-                              >
-                                <RefreshCw className="w-3 h-3" />
-                                <span>Restablecer</span>
-                              </button>
-                            </div>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200">
+                              <Clock className="w-3.5 h-3.5 text-amber-600" /> Pendiente de conciliación MAF
+                            </span>
                           )}
                         </td>
                       </tr>

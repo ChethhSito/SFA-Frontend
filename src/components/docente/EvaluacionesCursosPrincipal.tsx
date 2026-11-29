@@ -97,6 +97,19 @@ export default function EvaluacionesCursosPrincipal({ courses, assignments, stud
   const selectedCourseOption = courseOptions.find((o) => o.id === selectedCourseId || o.code === selectedCourseId) || courseOptions[0] || null;
   const isUnified = selectedCourseOption?.isUnified ?? false;
   const selectedCourse = courses.find((c) => (c.id && c.id === selectedCourseId) || ((c as any)._id && (c as any)._id === selectedCourseId) || c.code === selectedCourseId) || courses[0] || null;
+  const selectedCourseMatchIds = useMemo(() => {
+    const ids = new Set<string>([selectedCourseId]);
+    if (selectedCourseOption?.code) ids.add(selectedCourseOption.code);
+    selectedCourseOption?.allComponents.forEach((component) => {
+      if (component.id) ids.add(component.id);
+      if ((component as any)._id) ids.add((component as any)._id);
+      if (component.code) ids.add(component.code);
+    });
+    if (selectedCourse?.id) ids.add(selectedCourse.id);
+    if ((selectedCourse as any)?._id) ids.add((selectedCourse as any)._id);
+    if (selectedCourse?.code) ids.add(selectedCourse.code);
+    return ids;
+  }, [selectedCourseId, selectedCourseOption, selectedCourse]);
   const isTheoryCourse = selectedCourse ? (/TEO/i.test(selectedCourse.code) || isUnified) : false;
   const formula = selectedCourse ? getCourseFormula(selectedCourse.code) : COURSE_FORMULAS["default"];
 
@@ -119,7 +132,7 @@ export default function EvaluacionesCursosPrincipal({ courses, assignments, stud
     const isAssessmentTitle = (title: string) => /\[PC\d+\]|PC\d+|EX_FINAL|EXAMEN|FINAL|PARCIAL|TABLEROS|MONTAJE|SIMULACION|MEDICIONES/i.test(title);
 
     const regularCourseAssignments = assignments.filter((a) =>
-      a.courseId === selectedCourseId &&
+      selectedCourseMatchIds.has(a.courseId) &&
       !a.title.startsWith("[Planilla] ") &&
       a.kind !== "assessment" &&
       !a.curricularComponent &&
@@ -146,9 +159,10 @@ export default function EvaluacionesCursosPrincipal({ courses, assignments, stud
 
     // Check assessments linked to curricular variables (e.g. PC1, PC2, EX_FINAL)
     const assessmentAssignments = assignments.filter((a) =>
-      a.courseId === selectedCourseId &&
+      selectedCourseMatchIds.has(a.courseId) &&
       (a.kind === "assessment" || a.curricularComponent || isAssessmentTitle(a.title))
     );
+    const npaAssessmentGrades: Record<string, number[]> = {};
     assessmentAssignments.forEach((assignment) => {
       const matchingVar = formula.variables.find((v) => 
         (assignment.curricularComponent && assignment.curricularComponent === v.id) ||
@@ -156,7 +170,13 @@ export default function EvaluacionesCursosPrincipal({ courses, assignments, stud
         assignment.title.toUpperCase().includes(`[${v.id}]`) ||
         (v.id === "EX_FINAL" && /EX_FINAL|EXAMEN FINAL/i.test(assignment.title))
       );
-      if (matchingVar && matchingVar.id !== "NPA") {
+      if (matchingVar?.id === "NPA") {
+        assignment.submissions.forEach((submission) => {
+          if (typeof submission.grade !== "number") return;
+          if (!npaAssessmentGrades[submission.studentDni]) npaAssessmentGrades[submission.studentDni] = [];
+          npaAssessmentGrades[submission.studentDni].push(submission.grade);
+        });
+      } else if (matchingVar) {
         assignment.submissions.forEach((submission) => {
           if (submission.grade !== undefined && !sheet[`${submission.studentDni}-${matchingVar.id}`]) {
             sheet[`${submission.studentDni}-${matchingVar.id}`] = String(submission.grade);
@@ -164,9 +184,14 @@ export default function EvaluacionesCursosPrincipal({ courses, assignments, stud
         });
       }
     });
+    Object.entries(npaAssessmentGrades).forEach(([dni, grades]) => {
+      if (grades.length === 0) return;
+      const average = Math.round((grades.reduce((sum, grade) => sum + grade, 0) / grades.length) * 10) / 10;
+      sheet[`${dni}-NPA`] = String(average);
+    });
 
     // Explicit [Planilla] entries take absolute highest priority
-    assignments.filter((assignment) => assignment.courseId === selectedCourseId && assignment.title.startsWith("[Planilla] "))
+    assignments.filter((assignment) => selectedCourseMatchIds.has(assignment.courseId) && assignment.title.startsWith("[Planilla] "))
       .forEach((assignment) => {
         const variable = assignment.title.slice("[Planilla] ".length).trim();
         assignment.submissions.forEach((submission) => {
@@ -174,7 +199,7 @@ export default function EvaluacionesCursosPrincipal({ courses, assignments, stud
         });
       });
     return sheet;
-  }, [assignments, selectedCourseId, formula.variables]);
+  }, [assignments, selectedCourseMatchIds, formula.variables]);
 
   // Subcomponents calculation for Taller and Laboratorio (expandable in Theory)
   const subComponents = useMemo((): SubcomponentData[] => {
@@ -520,7 +545,7 @@ export default function EvaluacionesCursosPrincipal({ courses, assignments, stud
     if (!selectedCourseId || !activeVariableId) return undefined;
     
     const linkedAssessment = assignments.find((a) =>
-      a.courseId === selectedCourseId &&
+      selectedCourseMatchIds.has(a.courseId) &&
       !a.title.startsWith("[Planilla] ") && (
         a.curricularComponent === activeVariableId ||
         a.title.toUpperCase().includes(`[${activeVariableId}]`) ||
@@ -535,7 +560,7 @@ export default function EvaluacionesCursosPrincipal({ courses, assignments, stud
     }
 
     const sub = linkedAssessment?.submissions.find((s) => s.studentDni === activeStudentDni);
-    const existingPlanilla = assignments.find((a) => a.courseId === selectedCourseId && a.title === `[Planilla] ${activeVariableId}`);
+    const existingPlanilla = assignments.find((a) => selectedCourseMatchIds.has(a.courseId) && a.title === `[Planilla] ${activeVariableId}`);
     const planillaSub = existingPlanilla?.submissions.find((s) => s.studentDni === activeStudentDni);
 
     const submissionDate = planillaSub?.submitDate || sub?.submitDate;
@@ -548,7 +573,7 @@ export default function EvaluacionesCursosPrincipal({ courses, assignments, stud
       modality: linkedAssessment?.modality === "virtual" ? "Virtual (Aula Virtual)" : "Presencial (Taller / Aula)",
       evaluatedAt
     };
-  }, [assignments, selectedCourseId, activeVariableId, activeStudentDni]);
+  }, [assignments, selectedCourseId, selectedCourseMatchIds, activeVariableId, activeStudentDni]);
 
   return (
     <div id="evaluaciones-cursos-sheet-screen" className="space-y-6 text-left relative font-sans">

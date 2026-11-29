@@ -23,6 +23,7 @@ import GuidesLibrary from "../shared/GuidesLibrary";
 import AcademicCalendarBoard from "../shared/AcademicCalendarBoard";
 import { fetchMpaCollections } from "../../services/mpaApi";
 import { getCourseFormula } from "../../constants/courseFormulas";
+import { selectStudentCourseIds, selectStudentProgrammingTasks } from "../../utils/studentCoursePlanning";
 
 interface AlumnoDashboardProps {
   studentDni: string;
@@ -274,13 +275,13 @@ export default function AlumnoDashboard({
     return () => { current = false; };
   }, []);
 
-  // Realistic full morning shift schedule (Turno Mañana 08:00 AM - 01:00 PM) for Ciclo I Electricidad Industrial
+  // Offline-only fallback. Live MPA programming always takes precedence.
   const DEFAULT_ELECTRICIDAD_TASKS = useMemo(() => [
     {
       id: "prog_ei_1_teo",
-      groupId: "EI-I-A",
-      courseId: "cur_ei_101",
-      teacherDni: "99887766",
+      groupId: "gp_2027_i_ele_m",
+      courseId: "ele_p1_1",
+      teacherDni: "23456789",
       classroomId: "aula_101",
       dayOfWeek: "Lunes",
       startTime: "08:00 AM",
@@ -290,9 +291,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_1_tal",
-      groupId: "EI-I-A",
-      courseId: "cur_ei_101",
-      teacherDni: "99887766",
+      groupId: "gp_2027_i_ele_m",
+      courseId: "ele_p1_1",
+      teacherDni: "23456789",
       classroomId: "lab_elec_1",
       dayOfWeek: "Lunes",
       startTime: "11:00 AM",
@@ -302,9 +303,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_2_teo",
-      groupId: "EI-I-A",
-      courseId: "cur_ei_102",
-      teacherDni: "44556677",
+      groupId: "gp_2027_i_ele_m",
+      courseId: "ele_p1_2",
+      teacherDni: "20202020",
       classroomId: "aula_102",
       dayOfWeek: "Martes",
       startTime: "08:00 AM",
@@ -314,9 +315,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_2_tal",
-      groupId: "EI-I-A",
-      courseId: "cur_ei_102",
-      teacherDni: "44556677",
+      groupId: "gp_2027_i_ele_m",
+      courseId: "ele_p1_2",
+      teacherDni: "20202020",
       classroomId: "lab_elec_3",
       dayOfWeek: "Martes",
       startTime: "11:00 AM",
@@ -326,9 +327,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_3_teo",
-      groupId: "EI-I-A",
-      courseId: "cur_ei_103",
-      teacherDni: "66778899",
+      groupId: "gp_2027_i_ele_m",
+      courseId: "ele_p1_3",
+      teacherDni: "20202020",
       classroomId: "aula_101",
       dayOfWeek: "Miércoles",
       startTime: "08:00 AM",
@@ -338,9 +339,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_3_tal",
-      groupId: "EI-I-A",
-      courseId: "cur_ei_103",
-      teacherDni: "66778899",
+      groupId: "gp_2027_i_ele_m",
+      courseId: "ele_p1_3",
+      teacherDni: "20202020",
       classroomId: "lab_elec_1",
       dayOfWeek: "Miércoles",
       startTime: "11:00 AM",
@@ -350,9 +351,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_5_lab",
-      groupId: "EI-I-A",
-      courseId: "cur_ei_105",
-      teacherDni: "77889900",
+      groupId: "gp_2027_i_ele_m",
+      courseId: "ele_p1_5",
+      teacherDni: "99887766",
       classroomId: "aula_101",
       dayOfWeek: "Jueves",
       startTime: "08:00 AM",
@@ -362,9 +363,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_4_pra",
-      groupId: "EI-I-A",
-      courseId: "cur_ei_104",
-      teacherDni: "88990011",
+      groupId: "gp_2027_i_ele_m",
+      courseId: "ele_p1_4",
+      teacherDni: "99887766",
       classroomId: "aula_101",
       dayOfWeek: "Jueves",
       startTime: "11:00 AM",
@@ -374,9 +375,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_1_med",
-      groupId: "EI-I-A",
-      courseId: "cur_ei_101",
-      teacherDni: "99887766",
+      groupId: "gp_2027_i_ele_m",
+      courseId: "ele_p1_1",
+      teacherDni: "23456789",
       classroomId: "lab_elec_1",
       dayOfWeek: "Viernes",
       startTime: "08:00 AM",
@@ -386,9 +387,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_2_mon",
-      groupId: "EI-I-A",
-      courseId: "cur_ei_102",
-      teacherDni: "44556677",
+      groupId: "gp_2027_i_ele_m",
+      courseId: "ele_p1_2",
+      teacherDni: "20202020",
       classroomId: "lab_elec_3",
       dayOfWeek: "Viernes",
       startTime: "11:00 AM",
@@ -416,52 +417,52 @@ export default function AlumnoDashboard({
 
   // The main group supplies regular courses; individual course assignments may use another shift.
   const studentTasks = useMemo(() => {
-    let tasks: any[] = [];
-    if (studentGroup) {
-      if (enrollment.registeredCourses) {
-        tasks = mpaPlanningData.tasks.filter((task: any) => enrollment.registeredCourses?.some(
-          (item) => item.courseId === task.courseId && item.groupId === task.groupId,
-        ));
-      } else {
-        const extraAssignments = enrollment.courseGroupAssignments || [];
-        tasks = mpaPlanningData.tasks.filter((task: any) =>
-          extraAssignments.some((item) => item.courseId === task.courseId && item.groupId === task.groupId)
-          || (task.groupId === studentGroup.id && !extraAssignments.some((item) => item.courseId === task.courseId)),
-        );
-      }
-    }
-    // If tasks are incomplete (fewer than 8 sessions), use the realistic complete morning schedule
-    if (tasks.length < 8) {
+    const tasks = selectStudentProgrammingTasks({
+      tasks: mpaPlanningData.tasks,
+      studentGroupId: studentGroup?.id,
+      registeredCourses: enrollment.registeredCourses,
+      courseGroupAssignments: enrollment.courseGroupAssignments,
+    });
+
+    // Never replace a partial but real timetable. Use demo data only when MPA
+    // supplied no programming at all (for example, an offline first load).
+    if (tasks.length === 0 && mpaPlanningData.tasks.length === 0 && enrollment.programId === "electronica") {
       return DEFAULT_ELECTRICIDAD_TASKS;
     }
     return tasks;
-  }, [studentGroup, mpaPlanningData, enrollment.courseGroupAssignments, enrollment.registeredCourses, DEFAULT_ELECTRICIDAD_TASKS]);
+  }, [studentGroup, mpaPlanningData.tasks, enrollment.courseGroupAssignments, enrollment.registeredCourses, enrollment.programId, DEFAULT_ELECTRICIDAD_TASKS]);
 
   // Build dynamic courses list combining MAMC/MPA Malla and Programación
   const dynamicMpaCourses = useMemo(() => {
-    if (studentTasks.length === 0) return [];
-
-    const uniqueCourseIds = Array.from(new Set(studentTasks.map((t: any) => t.courseId)));
+    const uniqueCourseIds = selectStudentCourseIds(studentTasks, enrollment.registeredCourses);
+    if (uniqueCourseIds.length === 0) return [];
 
     return uniqueCourseIds.map((courseId: any) => {
       const courseObj = mpaPlanningData.courses.find((c: any) => c.id === courseId || c.code === courseId);
       const associatedTasks = studentTasks.filter((t: any) => t.courseId === courseId);
       const primaryTask = associatedTasks[0];
+      const registration = enrollment.registeredCourses?.find((item) => item.courseId === courseId);
 
-      const teacherObj = mpaPlanningData.teachers.find((t: any) => t.dni === primaryTask?.teacherDni);
       const classroomObj = mpaPlanningData.classrooms.find((c: any) => c.id === primaryTask?.classroomId);
 
       const courseFallbackNames: Record<string, { name: string; code: string; credits: number }> = {
-        "cur_ei_101": { name: "Fundamentos de Electricidad y Circuitos CC", code: "EIND-101", credits: 4 },
-        "cur_ei_102": { name: "Instalaciones Eléctricas de Edificaciones", code: "EIND-102", credits: 4 },
-        "cur_ei_103": { name: "Seguridad e Higiene Industrial en Baja Tensión", code: "EIND-103", credits: 3 },
-        "cur_ei_104": { name: "Matemática Aplicada a la Tecnología Eléctrica", code: "EIND-104", credits: 3 },
-        "cur_ei_105": { name: "Comunicación y Tecnologías Digitales", code: "EIND-105", credits: 2 },
-        "EIND-101": { name: "Fundamentos de Electricidad y Circuitos CC", code: "EIND-101", credits: 4 },
-        "EIND-102": { name: "Instalaciones Eléctricas de Edificaciones", code: "EIND-102", credits: 4 },
-        "EIND-103": { name: "Seguridad e Higiene Industrial en Baja Tensión", code: "EIND-103", credits: 3 },
-        "EIND-104": { name: "Matemática Aplicada a la Tecnología Eléctrica", code: "EIND-104", credits: 3 },
-        "EIND-105": { name: "Comunicación y Tecnologías Digitales", code: "EIND-105", credits: 2 }
+        "ele_p1_1": { name: "Instalaciones Eléctricas de Interiores", code: "EEI-101", credits: 4 },
+        "ele_p1_2": { name: "Circuitos Eléctricos I", code: "EEI-102", credits: 4 },
+        "ele_p1_3": { name: "Dibujo Técnico Eléctrico", code: "EEI-103", credits: 2 },
+        "ele_p1_4": { name: "Mediciones Eléctricas", code: "EEI-104", credits: 3 },
+        "ele_p1_5": { name: "Matemática Aplicada I", code: "EEI-105", credits: 3 },
+        "ele_p1_6": { name: "Comunicación y Redacción Técnica", code: "EEI-106", credits: 2 },
+        "cur_ei_101": { name: "Instalaciones Eléctricas de Interiores", code: "EEI-101", credits: 4 },
+        "cur_ei_102": { name: "Circuitos Eléctricos I", code: "EEI-102", credits: 4 },
+        "cur_ei_103": { name: "Dibujo Técnico Eléctrico", code: "EEI-103", credits: 2 },
+        "cur_ei_104": { name: "Mediciones Eléctricas", code: "EEI-104", credits: 3 },
+        "cur_ei_105": { name: "Matemática Aplicada I", code: "EEI-105", credits: 3 },
+        "EEI-101": { name: "Instalaciones Eléctricas de Interiores", code: "EEI-101", credits: 4 },
+        "EEI-102": { name: "Circuitos Eléctricos I", code: "EEI-102", credits: 4 },
+        "EEI-103": { name: "Dibujo Técnico Eléctrico", code: "EEI-103", credits: 2 },
+        "EEI-104": { name: "Mediciones Eléctricas", code: "EEI-104", credits: 3 },
+        "EEI-105": { name: "Matemática Aplicada I", code: "EEI-105", credits: 3 },
+        "EEI-106": { name: "Comunicación y Redacción Técnica", code: "EEI-106", credits: 2 }
       };
 
       const teacherFallbackNames: Record<string, string> = {
@@ -494,11 +495,6 @@ export default function AlumnoDashboard({
       const courseCode = courseObj ? courseObj.code : (fallback?.code || courseId || "UD-101");
       const credits = courseObj ? courseObj.credits : (fallback?.credits || primaryTask?.pedagogicalHours || 4);
       const classroomName = classroomObj ? classroomObj.name : (classroomFallbackNames[primaryTask?.classroomId || ""] || "Aula Asignada");
-      const teacherFullName = teacherObj ? `${teacherObj.name} ${teacherObj.lastName}` : (teacherFallbackNames[primaryTask?.teacherDni || ""] || "Docente Principal");
-
-      const scheduleText = associatedTasks.map((t: any) => {
-        return `${t.dayOfWeek || "Lunes"} ${t.startTime || "08:00 AM"} - ${t.endTime || "01:00 PM"}`;
-      }).join(" / ");
 
       const relatedDbCourses = courses.filter((cItem: any) =>
         cItem.code === courseCode ||
@@ -506,6 +502,16 @@ export default function AlumnoDashboard({
         cItem.id === courseId ||
         (cItem as any)._id === courseId
       );
+      const relatedDbCourse = relatedDbCourses[0];
+      const effectiveTeacherDni = primaryTask?.teacherDni || relatedDbCourse?.teacherDni || "";
+      const teacherObj = mpaPlanningData.teachers.find((t: any) => t.dni === effectiveTeacherDni);
+      const teacherFullName = teacherObj
+        ? `${teacherObj.name} ${teacherObj.lastName}`.trim()
+        : (relatedDbCourse?.teacherName || teacherFallbackNames[effectiveTeacherDni] || "Docente por Asignar");
+      const scheduleText = associatedTasks.length > 0
+        ? associatedTasks.map((t: any) => `${t.dayOfWeek || "Lunes"} ${t.startTime || "08:00 AM"} - ${t.endTime || "01:00 PM"}`).join(" / ")
+        : "Horario pendiente de programación";
+      const effectiveGroupId = primaryTask?.groupId || registration?.groupId || studentGroup?.id;
       const dynamicAttendanceIds = Array.from(new Set([
         `cur-${courseId}`,
         courseId,
@@ -524,10 +530,10 @@ export default function AlumnoDashboard({
         credits: credits,
         classroom: classroomName,
         schedule: scheduleText,
-        teacherDni: primaryTask?.teacherDni || "docente",
+        teacherDni: effectiveTeacherDni,
         teacherName: teacherFullName,
         career: enrollment.programId === "electronica" ? "Electricidad Industrial" : "Contabilidad",
-        group: mpaPlanningData.groups.find((group: any) => group.id === primaryTask?.groupId)?.name || studentGroup?.name || "Grupo A",
+        group: mpaPlanningData.groups.find((group: any) => group.id === effectiveGroupId)?.name || studentGroup?.name || "Grupo A",
         cycle: "Ciclo I",
         startDate: mpaPlanningData.periods?.find((p: any) => p.id === studentGroup?.periodId)?.startDate || "2027-03-22",
         endDate: mpaPlanningData.periods?.find((p: any) => p.id === studentGroup?.periodId)?.endDate || "2027-07-30",
@@ -537,7 +543,7 @@ export default function AlumnoDashboard({
         attendanceCourseIds: dynamicAttendanceIds
       };
     });
-  }, [studentTasks, mpaPlanningData, enrollment, studentGroup]);
+  }, [studentTasks, mpaPlanningData, enrollment, studentGroup, courses]);
 
   // Real courses for Ciclo I of the student's career
   const ciclo1Courses = useMemo(() => {
@@ -563,7 +569,7 @@ export default function AlumnoDashboard({
       }));
   }, [catalogCourses, enrollment.programId, enrollment.shift, studentGroup, mpaPlanningData.periods]);
 
-  const studentCourses = enrollment.registeredCourses ? dynamicMpaCourses : dynamicMpaCourses.length > 0
+  const studentCourses = dynamicMpaCourses.length > 0
     ? dynamicMpaCourses
     : (ciclo1Courses.length > 0 ? ciclo1Courses : courses.filter((c: any) => c.careerId === enrollment.programId || c.career === currentProgram?.name));
 

@@ -181,11 +181,11 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = React.memo(({
 
             <p className="text-slate-100 font-medium text-[11px] leading-relaxed mb-6">
               {isEnrolled
-                ? `¡Felicidades! Su matrícula de S/. 250.00 ha sido validada por la Oficina de Caja y la Secretaría General ha completado su asignación de primer ciclo en ${currentProgram.name}. Ya cuenta con intranet y carga académica oficial.`
+                ? `¡Felicidades! Su matrícula de S/ 250.00 ha sido validada por MAF y la Secretaría General ha completado su asignación de primer ciclo en ${currentProgram.name}. Ya cuenta con intranet y carga académica oficial.`
                 : isPaid
-                ? "Su abono de matrícula por S/. 250.00 ha sido aprobado de manera exitosa por la Oficina de Caja. La Secretaría General está procesando la asignación de su sección y horarios."
+                ? "Su abono de matrícula por S/ 250.00 ha sido validado por Tesorería MAF. La Secretaría General está procesando la asignación de su sección y horarios."
                 : isPending
-                ? "Su comprobante de depósito bancario de S/. 250.00 ha sido recibido y está en proceso de auditoría y conciliación por la Oficina de Caja."
+                ? "Su comprobante de depósito bancario de S/ 250.00 ha sido recibido y está en proceso de conciliación por Tesorería MAF."
                 : isObserved
                 ? `Su depósito de matrícula presenta una observación: "${myEnrollment.paymentObservations || "El comprobante no es legible o los datos bancarios no coinciden"}". Por favor vuelva a enviar el comprobante corregido.`
                 : "Realice el pago de S/. 250.00 mediante depósito en ventanilla, transferencia interbancaria o agentes autorizados y registre a continuación su voucher para activar su matrícula."}
@@ -251,7 +251,7 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = React.memo(({
                   03
                 </span>
                 <p className="text-slate-700 font-bold leading-relaxed text-[11px]">
-                  La <strong>Oficina de Caja y Tesorería</strong> validará su comprobante en un plazo de 24 horas y la <strong>Secretaría General</strong> consolidará su aula y sección.
+                  <strong>Tesorería MAF</strong> conciliará su comprobante con el reporte bancario y la <strong>Secretaría General</strong> consolidará su aula y sección cuando el pago quede validado.
                 </p>
               </div>
             </div>
@@ -347,7 +347,7 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = React.memo(({
               <div className="space-y-4">
                 <div className="p-4 bg-sky-50 border border-sky-200 rounded-xl text-slate-750 text-xs text-left font-semibold space-y-2">
                   <p className="text-sky-900 font-bold uppercase text-[11px] tracking-wide leading-none flex items-center gap-1.5">
-                    <Check className="w-4 h-4 text-sky-600 stroke-[3]" /> Pago de Matrícula Aprobado por la Oficina de Caja y Tesorería
+                    <Check className="w-4 h-4 text-sky-600 stroke-[3]" /> Pago de Matrícula Validado por Tesorería MAF
                   </p>
                   <p className="text-slate-700 font-medium text-[11px] leading-relaxed">
                     Su tasa regular de S/. 250.00 ha sido verificada con éxito. Actualmente, la Secretaría General está asignando su sección y horarios en el Módulo de Matrícula.
@@ -418,7 +418,7 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = React.memo(({
                 )}
 
                 <p className="text-[11px] text-slate-600 font-medium leading-relaxed">
-                  La <strong>Oficina de Caja y Tesorería</strong> está auditando su comprobante. En cuanto sea confirmado, se activará su matrícula oficial del primer ciclo.
+                  <strong>Tesorería MAF</strong> está conciliando su comprobante. Cuando quede validado, MAMC podrá formalizar su matrícula del primer ciclo.
                 </p>
 
                 <div className="pt-2 border-t border-amber-200/60 flex justify-end">

@@ -4,6 +4,11 @@ import { StudentPersonalData, Enrollment, AcademicProgram, CycleStatus, Course }
 import PageTransition from "../../ui/PageTransition";
 import Toast, { ToastNotice } from "../../ui/Toast";
 import { generateMatriculaPdf, generateCurriculumPlanPdf, generateBoletaNotasPdf } from "../../../utils/matriculaPdf";
+import {
+  DEMO_EGRESS_EVENT,
+  downloadDemoEgressCertificate,
+  getDemoEgressCertificate,
+} from "../../../utils/demoEgressCertificate";
 
 interface ClosureTabProps {
   personalData: StudentPersonalData;
@@ -58,9 +63,11 @@ export const ClosureTab: React.FC<ClosureTabProps> = ({
     const handleSync = () => setStorageSync((v) => v + 1);
     window.addEventListener("storage", handleSync);
     window.addEventListener("focus", handleSync);
+    window.addEventListener(DEMO_EGRESS_EVENT, handleSync);
     return () => {
       window.removeEventListener("storage", handleSync);
       window.removeEventListener("focus", handleSync);
+      window.removeEventListener(DEMO_EGRESS_EVENT, handleSync);
     };
   }, []);
   const CORE_PLAN_COURSES: Record<string, Record<string, Array<{ code: string; name: string; type: string; credits: number; status: string; teo: number; pr: number }>>> = {
@@ -150,7 +157,11 @@ export const ClosureTab: React.FC<ClosureTabProps> = ({
   const studentDni = personalData?.dni || enrollment?.studentDni || "";
   const persistedCycleOne = cycleStatuses.find((cycle) => cycle.cycleNumber === 1);
   const approvedCycles = cycleStatuses.filter((cycle) => cycle.status === "Aprobado");
-  const isPromoted = approvedCycles.length >= 6;
+  const isLocallyPromoted = typeof window !== "undefined" && studentDni
+    ? localStorage.getItem(`sfa_student_promoted_${studentDni}`) === "true"
+    : false;
+  const isPromoted = approvedCycles.length >= 6 || isLocallyPromoted;
+  const demoEgressCertificate = getDemoEgressCertificate(studentDni);
   const rawSim = typeof window !== "undefined" && studentDni
     ? localStorage.getItem(`sfa_simulated_cycle1_${studentDni}`)
     : null;
@@ -175,11 +186,29 @@ export const ClosureTab: React.FC<ClosureTabProps> = ({
     return isProgMatch && isCycleMatch;
   });
 
-  // Merge official plan courses with real database courses so full curriculum structure is always displayed
+  // The local MPA catalog is authoritative. The embedded plan is used only when
+  // the API has no courses for the selected career/cycle.
   const planCourses = CORE_PLAN_COURSES[activePlanKey]?.[activeSemesterKey] || CORE_PLAN_COURSES["20"]["I"] || [];
-  const rawCoursesList = planCourses.map((planC) => {
-    const dbCourse = realDbCourses.find((c) => c.code === planC.code);
-    const simCourse = effectiveSimCourses.find((sc: any) => sc.code === planC.code || sc.name === planC.name);
+  const normalizeCourseCode = (code?: string) => (code || "").toUpperCase().replace(/^EIND-/, "EEI-");
+  const authoritativeCourses = realDbCourses.length > 0
+    ? realDbCourses.map((dbCourse) => {
+        const planMatch = planCourses.find((planCourse) => normalizeCourseCode(planCourse.code) === normalizeCourseCode(dbCourse.code));
+        return {
+          code: dbCourse.code,
+          name: dbCourse.name,
+          type: planMatch?.type || "Obligatorio",
+          credits: dbCourse.credits || planMatch?.credits || 0,
+          status: planMatch?.status || "Matriculado",
+          teo: planMatch?.teo || 2,
+          pr: planMatch?.pr || 4,
+        };
+      })
+    : planCourses;
+
+  const rawCoursesList = authoritativeCourses.map((planC) => {
+    const simCourse = effectiveSimCourses.find((sc: any) =>
+      normalizeCourseCode(sc.code) === normalizeCourseCode(planC.code) || sc.name === planC.name,
+    );
     const isApprovedCourse = isPromoted || (isCycle1Simulated && targetCycleNum === 1);
     const simGrade = isPromoted
       ? undefined
@@ -189,9 +218,9 @@ export const ClosureTab: React.FC<ClosureTabProps> = ({
 
     return {
       code: planC.code,
-      name: dbCourse?.name || planC.name,
+      name: planC.name,
       type: planC.type,
-      credits: dbCourse?.credits || planC.credits,
+      credits: planC.credits,
       status: isApprovedCourse ? "Aprobado" : (targetCycleNum === 1 ? "Matriculado" : "Pendiente"),
       teo: planC.teo || 2,
       pr: planC.pr || 4,
@@ -311,6 +340,44 @@ export const ClosureTab: React.FC<ClosureTabProps> = ({
           </span>
         </div>
       </div>
+
+      {demoEgressCertificate ? (
+        <section className="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-5 text-left shadow-xs">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-white">
+                <Award className="h-5 w-5" />
+              </div>
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700">Documento emitido</span>
+                <h3 className="text-base font-black text-slate-900">Constancia de Egreso - Demostración</h3>
+                <p className="mt-1 text-xs font-medium text-slate-600">
+                  N.º {demoEgressCertificate.number} · Emisión: {demoEgressCertificate.issuedDate} · 6 ciclos / 120 créditos
+                </p>
+                <p className="mt-1 text-[10px] font-bold text-amber-800">
+                  Simulación local sin validez oficial. Disponible solamente en este navegador.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void downloadDemoEgressCertificate(demoEgressCertificate).catch(() => {
+                  setToastNotice({ message: "No se pudo descargar la constancia de demostración.", type: "error" });
+                });
+              }}
+              className="flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-sm transition hover:bg-emerald-800"
+            >
+              <Download className="h-4 w-4" />
+              Descargar constancia
+            </button>
+          </div>
+        </section>
+      ) : isPromoted ? (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left text-xs font-medium text-amber-900">
+          El plan de estudios está culminado, pero la constancia de egreso de demostración todavía no ha sido emitida por MGE.
+        </section>
+      ) : null}
 
       {/* Dual Sidebar grid layout */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">

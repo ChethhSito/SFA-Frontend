@@ -623,7 +623,7 @@ export const DossierInspectionModal: React.FC<DossierInspectionModalProps> = ({
                         </span>
                       )}
                       <p className="text-[9.5px] text-slate-400 mt-1.5 italic font-medium leading-relaxed">
-                        * Solo lectura. La validación de tasas se gestiona exclusivamente por la división de Caja & Tesorería.
+                        * Solo lectura. La validación de tasas se gestiona exclusivamente en Tesorería MAF.
                       </p>
                     </div>
                   </div>
