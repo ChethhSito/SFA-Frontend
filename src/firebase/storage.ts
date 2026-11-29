@@ -86,3 +86,66 @@ export async function deleteFileFromStorage(destinationPath: string): Promise<vo
     throw error;
   }
 }
+
+/**
+ * Converts a data URL to a Blob without using fetch (safe against CSP restrictions).
+ */
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [header, base64] = dataUrl.split(",");
+  const mimeMatch = header.match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : "image/jpeg";
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+let firebaseStorageUnavailable = false;
+
+/**
+ * Uploads an image (Data URL or File) to Firebase Storage so MongoDB only stores a short URL.
+ * Uses a fast 1.8-second timeout and session circuit-breaker so if Storage rules/CORS block
+ * uploads, subsequent calls fall back to the compressed JPEG Data URL in 0ms without delay.
+ */
+export async function uploadImageToFirebase(
+  destinationPath: string,
+  dataUrl: string,
+  timeoutMs = 1800
+): Promise<string> {
+  if (!dataUrl || dataUrl.startsWith("http://") || dataUrl.startsWith("https://")) {
+    return dataUrl;
+  }
+  if (!isFirebaseEnabled || !storage || firebaseStorageUnavailable) {
+    return dataUrl;
+  }
+  try {
+    const blob = dataUrlToBlob(dataUrl);
+    const storageRef = ref(storage, destinationPath);
+    const uploadPromise = new Promise<string>((resolve, reject) => {
+      const task = uploadBytesResumable(storageRef, blob, { contentType: blob.type || "image/jpeg" });
+      task.on(
+        "state_changed",
+        undefined,
+        (err) => reject(err),
+        async () => {
+          try {
+            const url = await getDownloadURL(task.snapshot.ref);
+            resolve(url);
+          } catch (e) {
+            reject(e);
+          }
+        }
+      );
+    });
+    const timeoutPromise = new Promise<string>((_, reject) =>
+      setTimeout(() => reject(new Error("Firebase Storage upload timeout")), timeoutMs)
+    );
+    return await Promise.race([uploadPromise, timeoutPromise]);
+  } catch (err) {
+    firebaseStorageUnavailable = true;
+    console.warn("Firebase Storage fallback to compressed DataURL:", err);
+    return dataUrl;
+  }
+}

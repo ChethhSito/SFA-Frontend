@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import {
   GraduationCap,
   Award,
@@ -8,8 +8,7 @@ import {
   Filter,
   UserCheck,
   BookOpen,
-  FileCheck2,
-  RotateCcw
+  XCircle
 } from "lucide-react";
 import { useAcademicCatalog } from "../../../context/AcademicCatalogContext";
 import { Course, CourseAssignment } from "../../../types";
@@ -18,13 +17,9 @@ import { recordedHistory } from "../../../utils/mgeReports";
 import { createHistoryPdf } from "../../../utils/historyPdf";
 import { academicToday } from "../../../utils/attendance";
 import { MgeSimularCicloModal } from "../modals/MgeSimularCicloModal";
-import {
-  DemoEgressCertificate,
-  downloadDemoEgressCertificate,
-  getDemoEgressCertificate,
-  issueDemoEgressCertificate,
-  removeDemoEgressCertificate,
-} from "../../../utils/demoEgressCertificate";
+import { MgeSimularCiclo2Modal } from "../modals/MgeSimularCiclo2Modal";
+import { MgeAcreditarPlanCompletoModal } from "../modals/MgeAcreditarPlanCompletoModal";
+import { updateStudentCycleStatuses } from "../../../services/api";
 
 interface Props {
   processedStudents: ProcessedStudent[];
@@ -80,34 +75,46 @@ export const ACCREDITED_CURRICULUM_ELECTRICIDAD = [
 
 export const ACCREDITED_CURRICULUM_CONTABILIDAD = [
   // Ciclo I
-  { code: "CNT-101", courseName: "Contabilidad General I", credits: 4, count: 1, grade: 16, cycle: 1 },
-  { code: "CNT-102", courseName: "Plan Contable General Empresarial (PCGE)", credits: 3, count: 1, grade: 17, cycle: 1 },
-  { code: "CNT-103", courseName: "Documentación Comercial y Tributaria", credits: 3, count: 1, grade: 16, cycle: 1 },
-  { code: "CNT-104", courseName: "Administración Empresarial y Emprendimiento", credits: 3, count: 1, grade: 15, cycle: 1 },
-  { code: "CNT-105", courseName: "Matemática Financiera I", credits: 3, count: 1, grade: 17, cycle: 1 },
-  { code: "CNT-106", courseName: "Técnicas de Comunicación Oral y Escrita", credits: 2, count: 1, grade: 18, cycle: 1 },
+  { code: "CONT-101", courseName: "Fundamentos de Contabilidad y Doctrina Contable", credits: 4, count: 1, grade: 16.4, cycle: 1 },
+  { code: "CONT-102", courseName: "Documentación Comercial, Mercantil y Bancaria", credits: 4, count: 1, grade: 16.5, cycle: 1 },
+  { code: "CONT-103", courseName: "Matemática Financiera y Comercial", credits: 3, count: 1, grade: 17.0, cycle: 1 },
+  { code: "CONT-104", courseName: "Legislación Comercial y Societaria", credits: 3, count: 1, grade: 15.0, cycle: 1 },
+  { code: "CONT-105", courseName: "Comunicación y Competencias Digitales", credits: 2, count: 1, grade: 16.0, cycle: 1 },
 
   // Ciclo II
-  { code: "CNT-201", courseName: "Contabilidad General II", credits: 4, count: 1, grade: 16, cycle: 2 },
-  { code: "CNT-202", courseName: "Legislación Tributaria I (IGV y Renta)", credits: 3, count: 1, grade: 17, cycle: 2 },
-  { code: "CNT-203", courseName: "Legislación Laboral y Planillas Electrónicas", credits: 3, count: 1, grade: 18, cycle: 2 },
-  { code: "CNT-204", courseName: "Matemática Financiera II", credits: 3, count: 1, grade: 16, cycle: 2 },
+  { code: "CONT-201", courseName: "Contabilidad General y Plan Contable General Empresarial", credits: 4, count: 1, grade: 16.6, cycle: 2 },
+  { code: "CONT-202", courseName: "Títulos Valores y Operaciones Financieras", credits: 4, count: 1, grade: 17.0, cycle: 2 },
+  { code: "CONT-203", courseName: "Estadística Aplicada a la Gestión Contable", credits: 3, count: 1, grade: 16.0, cycle: 2 },
+  { code: "CONT-204", courseName: "Ofimática Aplicada a los Negocios (Excel Contable)", credits: 3, count: 1, grade: 16.5, cycle: 2 },
+  { code: "CONT-205", courseName: "Inglés Técnico para Negocios y Finanzas", credits: 2, count: 1, grade: 15.5, cycle: 2 },
 
   // Ciclo III
-  { code: "CNT-301", courseName: "Contabilidad de Costos I", credits: 4, count: 1, grade: 17, cycle: 3 },
-  { code: "CNT-302", courseName: "Estados Financieros y Notas de Contabilidad", credits: 4, count: 1, grade: 16, cycle: 3 },
+  { code: "CONT-301", courseName: "Contabilidad de Sociedades Mercantiles", credits: 4, count: 1, grade: 17.0, cycle: 3 },
+  { code: "CONT-302", courseName: "Legislación Tributaria I (IGV, Comprobantes y Detracciones)", credits: 4, count: 1, grade: 16.5, cycle: 3 },
+  { code: "CONT-303", courseName: "Costos y Presupuestos Básicos", credits: 3, count: 1, grade: 17.5, cycle: 3 },
+  { code: "CONT-304", courseName: "Contabilidad Computarizada I (Concar / Siigo)", credits: 3, count: 1, grade: 16.0, cycle: 3 },
+  { code: "CONT-305", courseName: "Ética y Deontología Profesional", credits: 2, count: 1, grade: 17.0, cycle: 3 },
 
   // Ciclo IV
-  { code: "CNT-401", courseName: "Contabilidad de Costos II", credits: 4, count: 1, grade: 17, cycle: 4 },
-  { code: "CNT-402", courseName: "Auditoría Financiera y Control Interno I", credits: 4, count: 1, grade: 18, cycle: 4 },
+  { code: "CONT-401", courseName: "Contabilidad de Costos Avanzada por Procesos y Órdenes", credits: 4, count: 1, grade: 17.5, cycle: 4 },
+  { code: "CONT-402", courseName: "Legislación Tributaria II (Impuesto a la Renta de 3ra)", credits: 4, count: 1, grade: 18.0, cycle: 4 },
+  { code: "CONT-403", courseName: "Legislación Laboral, Planillas y T-Registro / PLAME", credits: 3, count: 1, grade: 16.5, cycle: 4 },
+  { code: "CONT-404", courseName: "Contabilidad Computarizada II (Sistemas ERP Integrados)", credits: 3, count: 1, grade: 17.0, cycle: 4 },
+  { code: "CONT-405", courseName: "Gestión Financiera y Flujo de Caja", credits: 2, count: 1, grade: 18.0, cycle: 4 },
 
   // Ciclo V
-  { code: "CNT-501", courseName: "Formulación de Estados Financieros Consolidados", credits: 4, count: 1, grade: 18, cycle: 5 },
-  { code: "CNT-502", courseName: "Normas Internacionales de Información Financiera (NIIF)", credits: 4, count: 1, grade: 17, cycle: 5 },
+  { code: "CONT-501", courseName: "Auditoría Financiera y Procedimientos de Control", credits: 4, count: 1, grade: 18.0, cycle: 5 },
+  { code: "CONT-502", courseName: "Formulación y Presentación de Estados Financieros (NIIF)", credits: 4, count: 1, grade: 17.5, cycle: 5 },
+  { code: "CONT-503", courseName: "Finanzas Corporativas y Valoración de Empresas", credits: 3, count: 1, grade: 18.0, cycle: 5 },
+  { code: "CONT-504", courseName: "Tributación Municipal y Aduanera", credits: 3, count: 1, grade: 16.5, cycle: 5 },
+  { code: "CONT-505", courseName: "Emprendimiento y Plan de Negocios Contables", credits: 2, count: 1, grade: 19.0, cycle: 5 },
 
   // Ciclo VI
-  { code: "CNT-601", courseName: "Peritaje Contable y Judicial", credits: 4, count: 1, grade: 18, cycle: 6 },
-  { code: "CNT-604", courseName: "Proyecto de Fin de Carrera y Titulación EFSRT", credits: 4, count: 1, grade: 19, cycle: 6 },
+  { code: "CONT-601", courseName: "Proyecto Integrador de Gestión Contable y Tributaria", credits: 5, count: 1, grade: 18.5, cycle: 6 },
+  { code: "CONT-602", courseName: "Auditoría Tributaria, Fiscalización y Peritaje Contable", credits: 4, count: 1, grade: 17.0, cycle: 6 },
+  { code: "CONT-603", courseName: "Análisis e Interpretación de Estados Financieros", credits: 3, count: 1, grade: 17.5, cycle: 6 },
+  { code: "CONT-604", courseName: "Control Interno y Gestión Integral de Riesgos (COSO)", credits: 2, count: 1, grade: 19.0, cycle: 6 },
+  { code: "CONT-605", courseName: "Legislación Laboral y Relaciones de Trabajo", credits: 2, count: 1, grade: 18.0, cycle: 6 },
 ];
 
 const inferCycleFromCode = (code: string): number => {
@@ -137,18 +144,72 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
   const [printError, setPrintError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [showSimulateCiclo1Modal, setShowSimulateCiclo1Modal] = useState(false);
+  const [showSimulateCiclo2Modal, setShowSimulateCiclo2Modal] = useState(false);
+  const [showEgresadoModal, setShowEgresadoModal] = useState(false);
   const [cycleFilter, setCycleFilter] = useState<number | "ALL">("ALL");
   const [cycle1SimState, setCycle1SimState] = useState(0);
-  const [demoCertificate, setDemoCertificate] = useState<DemoEgressCertificate | null>(null);
 
   const student = processedStudents.find((row) => row.dni === selectedHistoryDni);
+
+  useEffect(() => {
+    if (!student?.dni || typeof window === "undefined") return;
+    const existingCycles = Array.isArray((student as any).cycleStatuses) ? (student as any).cycleStatuses : [];
+    const hasBackendC1 = existingCycles.some((c: any) => c.cycleNumber === 1 && c.status === "Aprobado");
+    const hasBackendC2 = existingCycles.some((c: any) => c.cycleNumber === 2 && c.status === "Aprobado");
+    const rawSim1 = localStorage.getItem(`sfa_simulated_cycle1_${student.dni}`);
+    const rawSim2 = localStorage.getItem(`sfa_simulated_cycle2_${student.dni}`);
+    if ((rawSim1 && !hasBackendC1) || (rawSim2 && !hasBackendC2)) {
+      try {
+        const nextCycles: any[] = [];
+        const buildEntry = (raw: string | null, cycNum: number) => {
+          if (!raw) return null;
+          const p = JSON.parse(raw);
+          if (!Array.isArray(p?.courses) || p.courses.length === 0) return null;
+          return {
+            cycleNumber: cycNum,
+            year: 2027,
+            status: "Aprobado",
+            average: Number(p.weightedAverage) || 16,
+            credits: p.courses.reduce((s: number, c: any) => s + (Number(c.credits) || 3), 0) || 16,
+            courses: p.courses.map((c: any) => ({
+              name: `${c.code}::${c.name}`,
+              grade: Number(c.grade) || 0,
+              approved: Number(c.grade) >= 12.5,
+            })),
+          };
+        };
+        const e1 = buildEntry(rawSim1, 1) || existingCycles.find((c: any) => c.cycleNumber === 1);
+        const e2 = buildEntry(rawSim2, 2) || existingCycles.find((c: any) => c.cycleNumber === 2);
+        if (e1) nextCycles.push(e1);
+        if (e2) nextCycles.push(e2);
+        if (nextCycles.length > 0) {
+          void updateStudentCycleStatuses(student.dni, nextCycles);
+        }
+      } catch { }
+    }
+  }, [student]);
+
+  const isStudentGraduatedFromStorage = (dni: string) => {
+    const cycleNum = Number(localStorage.getItem(`sfa_student_cycle_${dni}`) || 0);
+    const isGradAll = localStorage.getItem(`sfa_student_graduated_all_${dni}`) === "true";
+    const isPromotedFlag = localStorage.getItem(`sfa_student_promoted_${dni}`) === "true";
+    if (isGradAll || (isPromotedFlag && cycleNum >= 6)) return true;
+    if (dni === "74859612") {
+      const mateoCycle = Number(localStorage.getItem("sfa_student_cycle_74859612") || localStorage.getItem("sfa_student_cycle") || 0);
+      return Boolean(
+        localStorage.getItem("sfa_student_graduated_all_74859612") === "true" ||
+        localStorage.getItem("sfa_student_graduated_all") === "true" ||
+        ((localStorage.getItem("sfa_student_promoted_74859612") === "true" || localStorage.getItem("sfa_student_promoted") === "true") && mateoCycle >= 6)
+      );
+    }
+    return false;
+  };
 
   const [promotedState, setPromotedState] = useState<Record<string, boolean>>(() => {
     try {
       const initial: Record<string, boolean> = {};
       processedStudents.forEach((s) => {
-        const persistedGraduate = (s.cycleStatuses || []).filter((cycle) => cycle.status === "Aprobado").length >= 6;
-        initial[s.dni] = persistedGraduate || localStorage.getItem(`sfa_student_promoted_${s.dni}`) === "true";
+        initial[s.dni] = isStudentGraduatedFromStorage(s.dni);
       });
       return initial;
     } catch {
@@ -156,20 +217,54 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
     }
   });
 
+  useEffect(() => {
+    const handleStorage = () => {
+      setCycle1SimState((prev) => prev + 1);
+      try {
+        const updated: Record<string, boolean> = {};
+        processedStudents.forEach((s) => {
+          updated[s.dni] = isStudentGraduatedFromStorage(s.dni);
+        });
+        setPromotedState(updated);
+      } catch { }
+    };
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", handleStorage);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", handleStorage);
+    };
+  }, [processedStudents]);
+
   const isStudentPromoted = student ? !!promotedState[student.dni] : false;
 
-  React.useEffect(() => {
-    setDemoCertificate(student ? getDemoEgressCertificate(student.dni) : null);
-  }, [student?.dni]);
-
-  const toggleStudentPromotion = () => {
+  const toggleStudentPromotion = (targetVal?: boolean) => {
     if (!student) return;
-    const nextVal = !isStudentPromoted;
+    const nextVal = typeof targetVal === "boolean" ? targetVal : !isStudentPromoted;
     setPromotedState((prev) => ({ ...prev, [student.dni]: nextVal }));
     localStorage.setItem(`sfa_student_promoted_${student.dni}`, String(nextVal));
+    if (student.dni === "74859612") {
+      localStorage.setItem("sfa_student_promoted_74859612", String(nextVal));
+      localStorage.setItem("sfa_student_promoted", String(nextVal));
+    }
+
     if (!nextVal) {
-      removeDemoEgressCertificate(student.dni);
-      setDemoCertificate(null);
+      localStorage.removeItem(`sfa_student_graduated_all_${student.dni}`);
+      localStorage.removeItem(`sfa_titulacion_enabled_${student.dni}`);
+      localStorage.setItem(`sfa_student_cycle_${student.dni}`, "2");
+      localStorage.setItem(`sfa_student_status_${student.dni}`, "Regular");
+      if (student.dni === "74859612") {
+        localStorage.removeItem("sfa_student_graduated_all_74859612");
+        localStorage.removeItem("sfa_student_graduated_all");
+        localStorage.removeItem("sfa_titulacion_enabled_74859612");
+        localStorage.setItem("sfa_student_cycle_74859612", "2");
+        localStorage.setItem("sfa_student_cycle", "2");
+        localStorage.setItem("sfa_student_status_74859612", "Regular");
+      }
+    }
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("storage"));
     }
   };
 
@@ -179,48 +274,143 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
     if (isStudentPromoted) {
       const isElec = !student?.programId || student.programId === "electronica" || student.programId.toLowerCase().includes("elec");
       const baseCurriculum = isElec ? ACCREDITED_CURRICULUM_ELECTRICIDAD : ACCREDITED_CURRICULUM_CONTABILIDAD;
+      const realGradesByCode: Record<string, number> = {};
+      try {
+        const backendCycles = Array.isArray((student as any)?.cycleStatuses) ? (student as any).cycleStatuses : [];
+        backendCycles.forEach((cyc: any) => {
+          (cyc.courses || []).forEach((sc: any) => {
+            const codePart = sc?.code || (typeof sc?.name === "string" && sc.name.includes("::") ? sc.name.split("::")[0] : "");
+            if (codePart && typeof sc.grade === "number") realGradesByCode[codePart] = sc.grade;
+          });
+        });
+        if (typeof window !== "undefined" && student?.dni) {
+          for (const simKey of [`sfa_simulated_cycle1_${student.dni}`, `sfa_simulated_cycle2_${student.dni}`]) {
+            const raw = localStorage.getItem(simKey);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              (parsed?.courses || []).forEach((sc: any) => {
+                if (sc?.code && typeof sc.grade === "number") realGradesByCode[sc.code] = sc.grade;
+              });
+            }
+          }
+        }
+      } catch {}
       return baseCurriculum.map((c) => {
-        if (c.code === "EIND-101") {
-          return { ...c, grade: 15.5 };
+        if (realGradesByCode[c.code] !== undefined) {
+          return { ...c, grade: realGradesByCode[c.code] };
         }
         return c;
       });
     }
 
-    const persistedCycleOne = student?.cycleStatuses?.find((cycle) => cycle.cycleNumber === 1);
-    if (persistedCycleOne?.courses?.length) {
-      const curriculum = student?.programId?.toLowerCase().includes("cont")
-        ? ACCREDITED_CURRICULUM_CONTABILIDAD
-        : ACCREDITED_CURRICULUM_ELECTRICIDAD;
-      return persistedCycleOne.courses.map((course, index) => {
-        const catalogCourse = curriculum.find((item) => item.courseName.toLowerCase() === course.name.toLowerCase());
-        return {
-          code: catalogCourse?.code || `CIC1-${String(index + 1).padStart(2, "0")}`,
-          courseName: course.name,
-          credits: catalogCourse?.credits || 0,
-          count: 1,
-          grade: course.grade,
-          cycle: 1,
-        };
-      });
-    }
+    const allCoursesList: any[] = [];
 
     try {
-      const rawSim = typeof window !== "undefined" && student ? localStorage.getItem(`sfa_simulated_cycle1_${student.dni}`) : null;
+      const isMateoDni = student?.dni === "74859612";
+      const isC1Done = typeof window !== "undefined" && Boolean(
+        localStorage.getItem(`sfa_simulated_cycle1_${student?.dni}`) ||
+        localStorage.getItem(`sfa_student_promoted_cycle2_${student?.dni}`) === "true" ||
+        (isMateoDni && (
+          localStorage.getItem("sfa_simulated_cycle1_74859612") ||
+          localStorage.getItem("sfa_simulated_cycle1") ||
+          localStorage.getItem("sfa_student_promoted_cycle2_74859612") === "true" ||
+          localStorage.getItem("sfa_student_promoted_cycle2") === "true"
+        ))
+      );
+
+      const rawSim = typeof window !== "undefined" && student ? (
+        localStorage.getItem(`sfa_simulated_cycle1_${student.dni}`) ||
+        (isMateoDni ? (localStorage.getItem("sfa_simulated_cycle1_74859612") || localStorage.getItem("sfa_simulated_cycle1")) : null)
+      ) : null;
+
       if (rawSim) {
         const simData = JSON.parse(rawSim);
         if (Array.isArray(simData.courses) && simData.courses.length > 0) {
-          return simData.courses.map((sc: any) => ({
-            code: sc.code,
-            courseName: sc.name,
-            credits: sc.credits || 4,
-            count: 1,
-            grade: typeof sc.grade === "number" ? sc.grade : (sc.code === "EIND-101" ? 15.5 : 16),
-            cycle: inferCycleFromCode(sc.code)
-          }));
+          simData.courses.forEach((sc: any) => {
+            allCoursesList.push({
+              code: sc.code,
+              courseName: sc.name,
+              credits: sc.credits || 4,
+              count: 1,
+              grade: typeof sc.grade === "number" ? sc.grade : (sc.code === "EIND-101" ? 15.5 : 16),
+              cycle: inferCycleFromCode(sc.code)
+            });
+          });
         }
+      } else if (isC1Done) {
+        const isCont = (student?.programId || "").toLowerCase().includes("cont");
+        (isCont ? [
+          { code: "CONT-101", courseName: "Fundamentos de Contabilidad y Doctrina Contable", credits: 4, count: 1, grade: 16.4, cycle: 1 },
+          { code: "CONT-102", courseName: "Documentación Comercial, Mercantil y Bancaria", credits: 4, count: 1, grade: 16.5, cycle: 1 },
+          { code: "CONT-103", courseName: "Matemática Financiera y Comercial", credits: 3, count: 1, grade: 17.0, cycle: 1 },
+          { code: "CONT-104", courseName: "Legislación Comercial y Societaria", credits: 3, count: 1, grade: 15.0, cycle: 1 },
+          { code: "CONT-105", courseName: "Comunicación y Competencias Digitales", credits: 2, count: 1, grade: 16.0, cycle: 1 },
+        ] : [
+          { code: "EIND-101", courseName: "Fundamentos de Electricidad y Circuitos CC", credits: 4, count: 1, grade: 16.4, cycle: 1 },
+          { code: "EIND-102", courseName: "Instalaciones Eléctricas de Edificaciones", credits: 4, count: 1, grade: 16.5, cycle: 1 },
+          { code: "EIND-103", courseName: "Seguridad e Higiene Industrial en Baja Tensión", credits: 3, count: 1, grade: 17.0, cycle: 1 },
+          { code: "EIND-104", courseName: "Matemática Aplicada a la Tecnología Eléctrica", credits: 3, count: 1, grade: 15.0, cycle: 1 },
+          { code: "EIND-105", courseName: "Comunicación y Tecnologías Digitales", credits: 2, count: 1, grade: 16.0, cycle: 1 },
+        ]).forEach((c) => allCoursesList.push(c));
       }
-    } catch {}
+    } catch { }
+
+    try {
+      const isMateoDni = student?.dni === "74859612";
+      const isC2Done = typeof window !== "undefined" && Boolean(
+        localStorage.getItem(`sfa_simulated_cycle2_${student?.dni}`) ||
+        localStorage.getItem(`sfa_student_promoted_cycle3_${student?.dni}`) === "true" ||
+        (isMateoDni && (
+          localStorage.getItem("sfa_simulated_cycle2_74859612") ||
+          localStorage.getItem("sfa_simulated_cycle2") ||
+          localStorage.getItem("sfa_student_promoted_cycle3_74859612") === "true" ||
+          localStorage.getItem("sfa_student_promoted_cycle3") === "true" ||
+          localStorage.getItem("sfa_acta_signed_EIND-201") === "true" ||
+          localStorage.getItem("sfa_acta_signed_cur_ei_201") === "true"
+        ))
+      );
+
+      const rawSim2 = typeof window !== "undefined" && student ? (
+        localStorage.getItem(`sfa_simulated_cycle2_${student.dni}`) ||
+        (isMateoDni ? (localStorage.getItem("sfa_simulated_cycle2_74859612") || localStorage.getItem("sfa_simulated_cycle2")) : null)
+      ) : null;
+
+      if (rawSim2) {
+        const simData2 = JSON.parse(rawSim2);
+        if (Array.isArray(simData2.courses) && simData2.courses.length > 0) {
+          simData2.courses.forEach((sc: any) => {
+            allCoursesList.push({
+              code: sc.code,
+              courseName: sc.name,
+              credits: sc.credits || 4,
+              count: 1,
+              grade: typeof sc.grade === "number" ? sc.grade : 16.5,
+              cycle: 2
+            });
+          });
+        }
+      } else if (isC2Done) {
+        const isContab = ((student as any)?.programId || (student as any)?.career || "").toLowerCase().includes("contab");
+        const c2Fallback = isContab ? [
+          { code: "CONT-201", courseName: "Contabilidad General y Plan Contable General Empresarial", credits: 4, count: 1, grade: 16.6, cycle: 2 },
+          { code: "CONT-202", courseName: "Títulos Valores y Operaciones Financieras", credits: 4, count: 1, grade: 17.0, cycle: 2 },
+          { code: "CONT-203", courseName: "Estadística Aplicada a la Gestión Contable", credits: 3, count: 1, grade: 16.0, cycle: 2 },
+          { code: "CONT-204", courseName: "Ofimática Aplicada a los Negocios (Excel Contable)", credits: 3, count: 1, grade: 16.5, cycle: 2 },
+          { code: "CONT-205", courseName: "Inglés Técnico para Negocios y Finanzas", credits: 2, count: 1, grade: 15.5, cycle: 2 },
+        ] : [
+          { code: "EIND-201", courseName: "Circuitos Eléctricos en Corriente Alterna", credits: 4, count: 1, grade: 16.5, cycle: 2 },
+          { code: "EIND-202", courseName: "Electrónica Analógica y de Potencia Básica", credits: 4, count: 1, grade: 17.0, cycle: 2 },
+          { code: "EIND-203", courseName: "Taller de Medidas e Instrumentos Eléctricos", credits: 3, count: 1, grade: 16.0, cycle: 2 },
+          { code: "EIND-204", courseName: "Dibujo y CAD Electrotécnico (AutoCAD Electrical)", credits: 3, count: 1, grade: 16.5, cycle: 2 },
+          { code: "EIND-205", courseName: "Inglés Técnico para Electricidad", credits: 2, count: 1, grade: 15.5, cycle: 2 },
+        ];
+        c2Fallback.forEach((c) => allCoursesList.push(c));
+      }
+    } catch { }
+
+    if (allCoursesList.length > 0) {
+      return allCoursesList;
+    }
 
     if (realRows.length > 0) {
       return realRows.map((r) => ({
@@ -229,14 +419,21 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
       }));
     }
 
-    return [
-      { code: "EIND-101", courseName: "Fundamentos de Electricidad y Circuitos CC", credits: 4, count: 1, grade: 15.5, cycle: 1 },
+    const isContabDefault = ((student as any)?.programId || (student as any)?.career || "").toLowerCase().includes("contab");
+    return isContabDefault ? [
+      { code: "CONT-101", courseName: "Fundamentos de Contabilidad y Doctrina Contable", credits: 4, count: 0, grade: null, cycle: 1 },
+      { code: "CONT-102", courseName: "Documentación Comercial, Mercantil y Bancaria", credits: 4, count: 0, grade: null, cycle: 1 },
+      { code: "CONT-103", courseName: "Matemática Financiera y Comercial", credits: 3, count: 0, grade: null, cycle: 1 },
+      { code: "CONT-104", courseName: "Legislación Comercial y Societaria", credits: 3, count: 0, grade: null, cycle: 1 },
+      { code: "CONT-105", courseName: "Comunicación y Competencias Digitales", credits: 2, count: 0, grade: null, cycle: 1 },
+    ] : [
+      { code: "EIND-101", courseName: "Fundamentos de Electricidad y Circuitos CC", credits: 4, count: 0, grade: null, cycle: 1 },
       { code: "EIND-102", courseName: "Instalaciones Eléctricas de Edificaciones", credits: 4, count: 0, grade: null, cycle: 1 },
       { code: "EIND-103", courseName: "Seguridad e Higiene Industrial en Baja Tensión", credits: 3, count: 0, grade: null, cycle: 1 },
       { code: "EIND-104", courseName: "Matemática Aplicada a la Tecnología Eléctrica", credits: 3, count: 0, grade: null, cycle: 1 },
       { code: "EIND-105", courseName: "Comunicación y Tecnologías Digitales", credits: 2, count: 0, grade: null, cycle: 1 },
     ];
-  }, [isStudentPromoted, realRows, student]);
+  }, [isStudentPromoted, realRows, student, cycle1SimState]);
 
   const sanitizedRows = useMemo(() => {
     // Agrupar filas por su código institucional unificado (ej. EIND-101 consolida TEO, TAL, LAB y base)
@@ -337,18 +534,44 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
     });
 
     const weightedAvg = gradedCredits > 0 ? totalGradePoints / gradedCredits : 0;
-    const progressPercent = Math.min(100, Math.round((approvedCredits / 120) * 100));
+    const isMateoDni = student?.dni === "74859612";
+    const hasPracticesValidated = Boolean(
+      typeof window !== "undefined" && (
+        localStorage.getItem(`sfa_efsrt_validated_${student?.dni}`) === "true" ||
+        localStorage.getItem(`sfa_efsrt_all_approved_${student?.dni}`) === "true" ||
+        (isMateoDni && (
+          localStorage.getItem("sfa_efsrt_validated_74859612") === "true" ||
+          localStorage.getItem("sfa_efsrt_all_approved_74859612") === "true"
+        ))
+      )
+    );
+    const finalApprovedCredits = isStudentPromoted
+      ? (hasPracticesValidated ? 120 : 96)
+      : approvedCredits;
+    const progressPercent = Math.min(100, Math.round((finalApprovedCredits / 120) * 100));
 
     return {
-      totalCourses,
-      approvedCourses,
-      approvedCredits: isStudentPromoted ? 120 : approvedCredits,
+      totalCourses: isStudentPromoted ? 30 : totalCourses,
+      approvedCourses: isStudentPromoted ? 30 : approvedCourses,
+      approvedCredits: finalApprovedCredits,
       weightedAvg,
-      progressPercent: isStudentPromoted ? 100 : progressPercent
+      progressPercent
     };
-  }, [isStudentPromoted, sanitizedRows]);
+  }, [sanitizedRows, isStudentPromoted, student]);
 
-  const effectiveStatus = isStudentPromoted ? "Egresado / Apto Titulación" : (student?.academicStatus || "Regular");
+  const hasPracticesValidatedGlobal = Boolean(
+    typeof window !== "undefined" && (
+      localStorage.getItem(`sfa_efsrt_validated_${student?.dni}`) === "true" ||
+      localStorage.getItem(`sfa_efsrt_all_approved_${student?.dni}`) === "true" ||
+      (student?.dni === "74859612" && (
+        localStorage.getItem("sfa_efsrt_validated_74859612") === "true" ||
+        localStorage.getItem("sfa_efsrt_all_approved_74859612") === "true"
+      ))
+    )
+  );
+  const effectiveStatus = isStudentPromoted
+    ? (hasPracticesValidatedGlobal ? "Egresado Pleno / Apto Titulación" : "Egresado Lectivo (96 cr) • EFSRT Pendiente")
+    : (student?.academicStatus || "Regular");
   const program = programs.find((row) => row.id === student?.programId)?.name || (student?.programId === "electricidad_industrial" ? "Electricidad Industrial" : student?.programId || "Electricidad Industrial");
 
   const download = async () => {
@@ -363,26 +586,6 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
       setPrintError("No se pudo generar el PDF del historial oficial. Intente nuevamente.");
     } finally {
       setDownloading(false);
-    }
-  };
-
-  const issueDemoCertificate = () => {
-    if (!student || !isStudentPromoted) return;
-    const saved = issueDemoEgressCertificate({
-      studentDni: student.dni,
-      studentName: `${student.name} ${student.lastName}`,
-      program,
-    });
-    setDemoCertificate(saved);
-  };
-
-  const downloadDemoCertificate = async () => {
-    if (!demoCertificate) return;
-    setPrintError("");
-    try {
-      await downloadDemoEgressCertificate(demoCertificate);
-    } catch {
-      setPrintError("No se pudo generar la constancia de egreso de demostración.");
     }
   };
 
@@ -449,11 +652,10 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
                     Turno {student.shift || "Mañana"}
                   </span>
                   <span className="text-slate-300">•</span>
-                  <span className={`px-2.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider font-mono border ${
-                    isStudentPromoted
-                      ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
-                      : "bg-[#800521]/30 text-rose-300 border-[#800521]/60"
-                  }`}>
+                  <span className={`px-2.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider font-mono border ${isStudentPromoted
+                    ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/40"
+                    : "bg-[#800521]/30 text-rose-300 border-[#800521]/60"
+                    }`}>
                     {effectiveStatus}
                   </span>
                 </div>
@@ -462,38 +664,91 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-2.5">
                 {(() => {
-                  const isCycle1Done = Boolean(
-                    student?.cycleStatuses?.some((cycle) => cycle.cycleNumber === 1 && cycle.status === "Aprobado") ||
-                    (typeof window !== "undefined" && student?.dni && localStorage.getItem(`sfa_simulated_cycle1_${student.dni}`))
+                  const isMateoDni = student?.dni === "74859612";
+                  const isCycle1Done = typeof window !== "undefined" && Boolean(
+                    localStorage.getItem(`sfa_student_promoted_cycle2_${student?.dni}`) === "true" ||
+                    localStorage.getItem(`sfa_simulated_cycle1_${student?.dni}`) ||
+                    (isMateoDni && (
+                      localStorage.getItem("sfa_student_promoted_cycle2_74859612") === "true" ||
+                      localStorage.getItem("sfa_simulated_cycle1_74859612") ||
+                      localStorage.getItem("sfa_simulated_cycle1")
+                    ))
+                  );
+                  const isCycle2Done = typeof window !== "undefined" && Boolean(
+                    localStorage.getItem(`sfa_student_promoted_cycle3_${student?.dni}`) === "true" ||
+                    localStorage.getItem(`sfa_simulated_cycle2_${student?.dni}`) ||
+                    (isMateoDni && (
+                      localStorage.getItem("sfa_student_promoted_cycle3_74859612") === "true" ||
+                      localStorage.getItem("sfa_simulated_cycle2_74859612") ||
+                      localStorage.getItem("sfa_simulated_cycle2")
+                    ))
                   );
                   return (
-                    <button
-                      type="button"
-                      onClick={() => setShowSimulateCiclo1Modal(true)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider font-mono transition-all shadow-sm border cursor-pointer flex items-center gap-2 ${
-                        isCycle1Done
-                          ? "bg-emerald-800 hover:bg-emerald-700 text-white border-emerald-600/70"
-                          : "bg-[#800521] hover:bg-[#9F062A] text-white border-red-700/60"
-                      }`}
-                      title="Consolidar y cerrar las actas del Ciclo I para promover al estudiante a Ciclo II"
-                    >
-                      {isCycle1Done ? <CheckCircle2 className="w-4 h-4 text-emerald-300" /> : <Award className="w-4 h-4 text-amber-300" />}
-                      {isCycle1Done ? "Ciclo I Culminado (Re-simular)" : "Simular Cierre de Ciclo I"}
-                    </button>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {isCycle1Done ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowSimulateCiclo1Modal(true)}
+                          title="Clic para volver a simular o actualizar las notas del Ciclo I"
+                          className="px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider font-mono bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-500/60 text-emerald-300 flex items-center gap-1.5 shadow-2xs cursor-pointer transition-colors"
+                        >
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          <span>Ciclo I: Aprobado</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setShowSimulateCiclo1Modal(true)}
+                          className="px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider font-mono transition-all shadow-sm border cursor-pointer flex items-center gap-2 bg-[#800521] hover:bg-[#9F062A] text-white border-red-700/60"
+                          title="Consolidar y cerrar las actas del Ciclo I para promover al estudiante a Ciclo II"
+                        >
+                          <Award className="w-4 h-4 text-amber-300" />
+                          <span>Simular Cierre Ciclo I</span>
+                        </button>
+                      )}
+
+                      {isCycle1Done && (
+                        isCycle2Done ? (
+                          <div className="px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider font-mono bg-emerald-950/80 border border-emerald-500/60 text-emerald-300 flex items-center gap-1.5 shadow-2xs">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                            <span>Ciclo II: Aprobado</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setShowSimulateCiclo2Modal(true)}
+                            className="px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider font-mono transition-all shadow-sm border flex items-center gap-2 bg-[#800521] hover:bg-[#9F062A] text-white border-red-700/60 hover:shadow-md cursor-pointer active:scale-95"
+                            title="Consolidar Ciclo II, generar actas y habilitar Módulo Técnico I de EFSRT"
+                          >
+                            <Award className="w-4 h-4 text-amber-300" />
+                            <span>Simular y Consolidar Ciclo II</span>
+                          </button>
+                        )
+                      )}
+                    </div>
                   );
                 })()}
                 <button
                   type="button"
-                  onClick={toggleStudentPromotion}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider font-mono transition-all shadow-sm border cursor-pointer flex items-center gap-2 ${
+                  onClick={() => {
+                    if (isStudentPromoted) {
+                      toggleStudentPromotion(false);
+                    } else {
+                      setShowEgresadoModal(true);
+                    }
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider font-mono transition-all shadow-sm border cursor-pointer flex items-center gap-2 ${isStudentPromoted
+                    ? "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600"
+                    : "bg-emerald-700 hover:bg-emerald-600 text-white border-emerald-500/50"
+                    }`}
+                  title={
                     isStudentPromoted
-                      ? "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600"
-                      : "bg-emerald-700 hover:bg-emerald-600 text-white border-emerald-500/50"
-                  }`}
-                  title="Mostrar una vista local de demostración con los seis ciclos completos"
+                      ? "Revertir estado de egresado y mantener Ciclo II aprobado"
+                      : "Acreditar los 6 semestres formativos para la emisión del certificado oficial"
+                  }
                 >
                   <GraduationCap className="w-4 h-4 text-emerald-300" />
-                  {isStudentPromoted ? "Restablecer vista demo" : "Vista demo: plan completo (local)"}
+                  {isStudentPromoted ? "Revertir a Ciclo II Aprobado" : "Acreditar Plan Completo (6 Ciclos / Egresado)"}
                 </button>
                 <button
                   type="button"
@@ -511,71 +766,6 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
                 {printError}
               </p>
             ) : null}
-          </section>
-
-          <section className={`rounded-2xl border p-5 shadow-xs ${
-            demoCertificate
-              ? "border-emerald-300 bg-emerald-50/70"
-              : isStudentPromoted
-                ? "border-amber-300 bg-amber-50/70"
-                : "border-slate-200 bg-white"
-          }`}>
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  demoCertificate ? "bg-emerald-700 text-white" : "bg-slate-900 text-amber-400"
-                }`}>
-                  <FileCheck2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-[10px] font-black uppercase tracking-widest font-mono text-slate-500">
-                    Etapa final de demostración
-                  </p>
-                  <h3 className="text-base font-black text-slate-900">Constancia de Egreso</h3>
-                  <p className="text-xs text-slate-600 mt-1 max-w-3xl">
-                    {demoCertificate
-                      ? `Documento ${demoCertificate.number} emitido localmente. El alumno ya puede verlo y descargarlo desde Cierre / Egreso.`
-                      : isStudentPromoted
-                        ? "Los seis ciclos, 120 créditos y EFSRT están aprobados en la vista demo. Ya puede simular la emisión del documento final."
-                        : "Primero active Vista demo: plan completo (local) para habilitar la emisión de prueba."}
-                  </p>
-                  <p className="text-[10px] font-bold text-amber-800 mt-2">
-                    Documento de demostración sin validez oficial. Se conserva únicamente en este navegador.
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2 shrink-0">
-                {!demoCertificate ? (
-                  <button
-                    type="button"
-                    disabled={!isStudentPromoted}
-                    onClick={issueDemoCertificate}
-                    className="rounded-xl bg-[#800521] px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-sm transition hover:bg-[#9F062A] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Emitir constancia demo
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => { void downloadDemoCertificate(); }}
-                      className="rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-white shadow-sm transition hover:bg-emerald-800"
-                    >
-                      Descargar PDF demo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { removeDemoEgressCertificate(student.dni); setDemoCertificate(null); }}
-                      className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-black uppercase tracking-wider text-slate-700 transition hover:bg-slate-50"
-                      title="Eliminar solo la constancia local para repetir la demostración"
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                      <span className="sr-only">Reiniciar emisión demo</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
           </section>
 
           {/* 4 Summary Curricular KPI Cards */}
@@ -648,7 +838,13 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
                 </p>
               </div>
               <p className="text-[11px] font-bold text-blue-800 bg-blue-50 px-2 py-0.5 rounded-md inline-block">
-                {isStudentPromoted ? "Plan formativo 100% aprobado" : "Ciclo I en curso oficial"}
+                {isStudentPromoted
+                  ? "Plan formativo 100% aprobado"
+                  : metrics.approvedCourses >= 10
+                    ? "Ciclos I y II Aprobados (Módulo I)"
+                    : metrics.approvedCourses >= 5
+                      ? "Ciclo I Aprobado"
+                      : "Ciclo I en curso oficial"}
               </p>
             </div>
 
@@ -667,11 +863,21 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
                   {isStudentPromoted ? "EGRESADO" : "REGULAR"}
                 </div>
                 <p className="text-[11px] font-medium text-slate-600 mt-2">
-                  {isStudentPromoted ? "Apto para emisión de Título Profesional" : "Habilitado en Ciclo I (2026-I)"}
+                  {isStudentPromoted
+                    ? (hasPracticesValidatedGlobal ? "Apto para emisión de Título Profesional" : "Egreso lectivo completo • EFSRT pendiente de validación")
+                    : metrics.approvedCourses >= 10
+                      ? "Apto para Matrícula en Ciclo III (2028-I)"
+                      : metrics.approvedCourses >= 5
+                        ? "Habilitado en Ciclo II (2027-II)"
+                        : "Habilitado en Ciclo I (2027-I)"}
                 </p>
               </div>
               <p className="text-[11px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md inline-block font-mono">
-                {isStudentPromoted ? "EFSRT Concluida" : "Turno Mañana"}
+                {isStudentPromoted
+                  ? (hasPracticesValidatedGlobal ? "EFSRT Concluida" : "EFSRT Pendiente")
+                  : metrics.approvedCourses >= 10
+                    ? "Módulo Técnico I Acreditado"
+                    : "Turno Mañana"}
               </p>
             </div>
           </div>
@@ -701,11 +907,10 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
                       key={c.id}
                       type="button"
                       onClick={() => setCycleFilter(c.id as any)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        isActive
-                          ? "bg-[#800521] text-white shadow-xs font-black"
-                          : "bg-slate-100 hover:bg-slate-200 text-slate-700"
-                      }`}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${isActive
+                        ? "bg-[#800521] text-white shadow-xs font-black"
+                        : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                        }`}
                     >
                       {c.label}
                     </button>
@@ -820,17 +1025,44 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
       )}
 
       {student && (
-        <MgeSimularCicloModal
-          isOpen={showSimulateCiclo1Modal}
-          onClose={() => setShowSimulateCiclo1Modal(false)}
-          student={student}
-          courses={courses}
-          assignments={assignments}
-          onSimulated={() => {
-            setPromotedState((prev) => ({ ...prev }));
-            setCycle1SimState((prev) => prev + 1);
-          }}
-        />
+        <>
+          <MgeSimularCicloModal
+            isOpen={showSimulateCiclo1Modal}
+            onClose={() => setShowSimulateCiclo1Modal(false)}
+            student={student}
+            courses={courses}
+            assignments={assignments}
+            onSimulated={() => {
+              setPromotedState((prev) => ({ ...prev }));
+              setCycle1SimState((prev) => prev + 1);
+            }}
+          />
+
+          <MgeSimularCiclo2Modal
+            isOpen={showSimulateCiclo2Modal}
+            onClose={() => setShowSimulateCiclo2Modal(false)}
+            student={student}
+            courses={courses}
+            assignments={assignments}
+            onSimulated={() => {
+              setPromotedState((prev) => ({ ...prev }));
+              setCycle1SimState((prev) => prev + 1);
+            }}
+          />
+
+          <MgeAcreditarPlanCompletoModal
+            isOpen={showEgresadoModal}
+            onClose={() => setShowEgresadoModal(false)}
+            student={student}
+            program={program}
+            courses={courses}
+            assignments={assignments}
+            onConfirm={() => {
+              setPromotedState((prev) => ({ ...prev, [student.dni]: true }));
+              setCycle1SimState((prev) => prev + 1);
+            }}
+          />
+        </>
       )}
     </div>
   );

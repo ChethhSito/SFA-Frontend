@@ -1,6 +1,6 @@
 const API_BASE_URL = (import.meta.env.VITE_API_URL as string) || 'http://127.0.0.1:3001';
 
-export type StudentProcedureCode = 'CER01' | 'CON01';
+export type StudentProcedureCode = 'CER01' | 'CON01' | 'EGR01' | 'PRA01' | 'BAC01' | 'TIT01';
 export type ServiceConceptCode = StudentProcedureCode | 'ADM01' | 'MAT01' | 'SUB01' | 'CAR01' | 'DOC01' | 'DOC02';
 
 export interface ServiceRequest {
@@ -26,6 +26,9 @@ export interface ServiceRequest {
   deliveredByDni?: string;
   deliveredAt?: string;
   createdAt: string;
+  voucherUrl?: string;
+  hasVoucher?: boolean;
+  voucherFileName?: string;
   updatedAt?: string;
   voucherRegisteredAt?: string;
 }
@@ -53,6 +56,12 @@ export function fetchSecretaryQueue(): Promise<ServiceRequest[]> {
   });
 }
 
+/** Los listados no traen la imagen del voucher (pesa mucho); se pide solo cuando se va a mostrar. */
+export function fetchServiceRequestVoucher(id: string, dni?: string): Promise<{ voucherUrl: string; voucherFileName: string }> {
+  const query = dni ? `?dni=${encodeURIComponent(dni)}` : '';
+  return request<{ voucherUrl: string; voucherFileName: string }>(`/service-requests/${encodeURIComponent(id)}/voucher${query}`);
+}
+
 export function createServiceRequest(input: {
   studentDni?: string;
   teacherDni?: string;
@@ -67,7 +76,13 @@ export function createServiceRequest(input: {
 }
 
 export function submitServiceRequestVoucher(id: string, input: {
-  studentDni?: string; teacherDni?: string; operationNumber: string; paymentDate: string; amountPaid: number;
+  studentDni?: string;
+  teacherDni?: string;
+  operationNumber: string;
+  paymentDate: string;
+  amountPaid: number;
+  voucherUrl?: string;
+  voucherFileName?: string;
 }): Promise<ServiceRequest> {
   return request<ServiceRequest>(`/service-requests/${encodeURIComponent(id)}/voucher`, {
     method: 'POST', body: JSON.stringify(input),
@@ -97,5 +112,12 @@ export async function deliverServiceRequestResult(id: string, file: File): Promi
 }
 
 export function serviceRequestResultUrl(id: string, dni: string): string {
-  return `${API_BASE_URL}/service-requests/${encodeURIComponent(id)}/result?dni=${encodeURIComponent(dni)}`;
+  return `${API_BASE_URL}/service-requests/${encodeURIComponent(id)}/result${dni ? `?dni=${encodeURIComponent(dni)}` : ''}`;
+}
+
+export function deleteServiceRequest(id: string, dni?: string): Promise<{ success: boolean; id: string }> {
+  const query = dni ? `?dni=${encodeURIComponent(dni)}` : '';
+  return request<{ success: boolean; id: string }>(`/service-requests/${encodeURIComponent(id)}${query}`, {
+    method: 'DELETE',
+  });
 }

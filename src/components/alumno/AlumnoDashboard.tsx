@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   User, FileText, Calendar, BookOpen, Clock, Award, HelpCircle, Building, ClipboardList, ArrowLeft,
-  ChevronLeft, ChevronRight
+  ChevronLeft, ChevronRight, CreditCard, Briefcase
 } from "lucide-react";
 import { Enrollment, StudentPersonalData, Course, CourseMaterial, CourseAssignment, CycleStatus, AttendanceRecord, Graduation, CourseEvaluation } from "../../types";
 import { useAcademicCatalog } from "../../context/AcademicCatalogContext";
@@ -19,6 +19,8 @@ import { AttendanceTab } from "./tabs/AttendanceTab";
 import { ClosureTab } from "./tabs/ClosureTab";
 import { GradesTab } from "./tabs/GradesTab";
 import { ProceduresTab } from "./tabs/ProceduresTab";
+import { EconomicInfoTab } from "./tabs/EconomicInfoTab";
+import { PracticasPreprofesionalesTab } from "./tabs/PracticasPreprofesionalesTab";
 import GuidesLibrary from "../shared/GuidesLibrary";
 import AcademicCalendarBoard from "../shared/AcademicCalendarBoard";
 import { fetchMpaCollections } from "../../services/mpaApi";
@@ -42,6 +44,7 @@ interface AlumnoDashboardProps {
   onUpdatePersonal: (data: StudentPersonalData) => void;
   onUpdateEnrollment: (enroll: Enrollment) => void;
   onUpdateAssignments: (asgs: CourseAssignment[]) => void;
+  assignmentsLoading?: boolean;
   onLogout: () => void;
   onGoToPortal?: () => void;
 }
@@ -63,11 +66,12 @@ export default function AlumnoDashboard({
   onUpdatePersonal,
   onUpdateEnrollment,
   onUpdateAssignments,
+  assignmentsLoading = false,
   onLogout,
   onGoToPortal
 }: AlumnoDashboardProps) {
   const { programs: ACADEMIC_PROGRAMS, courses: catalogCourses } = useAcademicCatalog();
-  const [activeTab, setActiveTab] = useState<"welcome" | "profile" | "classes" | "schedule" | "attendance" | "closure" | "notas" | "secretaria" | "guias" | "calendar" | "enrollment">(() => {
+  const [activeTab, setActiveTab] = useState<"welcome" | "profile" | "classes" | "schedule" | "attendance" | "closure" | "notas" | "secretaria" | "guias" | "calendar" | "enrollment" | "economic_info" | "practicas">(() => {
     if (typeof window !== "undefined") {
       const saved = sessionStorage.getItem("sfa_alumno_active_tab");
       if (saved) return saved as any;
@@ -80,18 +84,75 @@ export default function AlumnoDashboard({
   const [profileSavedMsg, setProfileSavedMsg] = useState("");
 
   // Outstanding billing simulation state (el alumno matriculado tiene su matrícula pagada y sin deuda)
-  const isEnrolledAndPaid = enrollment.academicStatus === "MATRICULADO" || (enrollment.paymentStatus as string) === "Validado" || (enrollment.paymentStatus as string) === "Pagado" || (enrollment.paymentStatus as string) === "PAGADO";
+  const isEnrolledAndPaid = enrollment?.academicStatus === "MATRICULADO" || (enrollment?.paymentStatus as string) === "Validado" || (enrollment?.paymentStatus as string) === "Pagado" || (enrollment?.paymentStatus as string) === "PAGADO";
   const [isPaidInvoice, setIsPaidInvoice] = useState(isEnrolledAndPaid);
-  const [paymentOp, setPaymentOp] = useState(enrollment.paymentOperation || (isEnrolledAndPaid ? `OP-MATR-2027-${personalData.dni ? personalData.dni.slice(-4) : "0001"}` : ""));
+  const [paymentOp, setPaymentOp] = useState(enrollment?.paymentOperation || (isEnrolledAndPaid ? `OP-MATR-2027-${personalData?.dni ? personalData.dni.slice(-4) : "0001"}` : ""));
   const [paySuccessMsg, setPaySuccessMsg] = useState("");
 
   useEffect(() => {
-    if (enrollment.academicStatus === "MATRICULADO" || (enrollment.paymentStatus as string) === "Validado" || (enrollment.paymentStatus as string) === "Pagado" || (enrollment.paymentStatus as string) === "PAGADO") {
+    if (enrollment?.academicStatus === "MATRICULADO" || (enrollment?.paymentStatus as string) === "Validado" || (enrollment?.paymentStatus as string) === "Pagado" || (enrollment?.paymentStatus as string) === "PAGADO") {
       setIsPaidInvoice(true);
     }
   }, [enrollment]);
 
   const [, setStorageSync] = useState(0);
+  const isMateo = studentDni === "74859612";
+
+  const isCycle2Paid = typeof window !== "undefined" && Boolean(
+    localStorage.getItem(`sfa_cycle2_payment_${studentDni}`) === "true" ||
+    localStorage.getItem(`sfa_cycle2_validated_${studentDni}`) === "true" ||
+    (isMateo && (
+      localStorage.getItem("sfa_cycle2_payment_74859612") === "true" ||
+      localStorage.getItem("sfa_cycle2_payment") === "true" ||
+      localStorage.getItem("sfa_cycle2_validated_74859612") === "true" ||
+      localStorage.getItem("sfa_cycle2_validated") === "true"
+    ))
+  );
+
+  const hasBackendCycle1Approved = Array.isArray(cycleStatuses) && cycleStatuses.some(
+    (c: any) => c.cycleNumber === 1 && c.status === "Aprobado"
+  );
+
+  const isPromotedCycle2 = typeof window !== "undefined" && Boolean(
+    hasBackendCycle1Approved || (
+      !isMateo && enrollment?.academicStatus === "MATRICULADO" && localStorage.getItem(`sfa_student_promoted_cycle2_${studentDni}`) !== "true"
+        ? false
+        : (
+          localStorage.getItem(`sfa_student_promoted_cycle2_${studentDni}`) === "true" ||
+          localStorage.getItem(`sfa_student_cycle_${studentDni}`) === "2" ||
+          (isMateo && (
+            localStorage.getItem("sfa_student_promoted_cycle2_74859612") === "true" ||
+            localStorage.getItem("sfa_student_promoted_cycle2") === "true" ||
+            localStorage.getItem("sfa_student_promoted_74859612") === "true" ||
+            localStorage.getItem("sfa_student_cycle_74859612") === "2" ||
+            localStorage.getItem("sfa_student_cycle") === "2"
+          ))
+        )
+    )
+  );
+
+  const hasBackendGraduated = Array.isArray(cycleStatuses) && cycleStatuses.some(
+    (c: any) => c.cycleNumber === 6 && c.status === "Aprobado"
+  );
+
+  const isGraduated = typeof window !== "undefined" && Boolean(
+    hasBackendGraduated || (
+      !isMateo && enrollment?.academicStatus === "MATRICULADO" && localStorage.getItem(`sfa_student_graduated_all_${studentDni}`) !== "true"
+        ? false
+        : (
+          localStorage.getItem(`sfa_student_graduated_all_${studentDni}`) === "true" ||
+          localStorage.getItem(`sfa_titulacion_enabled_${studentDni}`) === "true" ||
+          localStorage.getItem(`sfa_student_status_${studentDni}`)?.includes("Egresado") ||
+          (isMateo && (
+            localStorage.getItem("sfa_student_graduated_all_74859612") === "true" ||
+            localStorage.getItem("sfa_student_graduated_all") === "true" ||
+            localStorage.getItem("sfa_student_promoted_74859612") === "true" ||
+            localStorage.getItem("sfa_student_promoted") === "true" ||
+            localStorage.getItem("sfa_titulacion_enabled_74859612") === "true"
+          ))
+        )
+    )
+  );
   useEffect(() => {
     const handleSync = () => setStorageSync((v) => v + 1);
     window.addEventListener("storage", handleSync);
@@ -106,16 +167,24 @@ export default function AlumnoDashboard({
   const [profileInnerTab, setProfileInnerTab] = useState<"docs" | "payments" | "academic">("docs");
 
   // State members for interactive Consulta Académica multi-sidebar view
-  const [selectedQueryCycle, setSelectedQueryCycle] = useState<"I" | "II" | "III" | "IV" | "V" | "VI">("I");
+  const [selectedQueryCycle, setSelectedQueryCycle] = useState<"I" | "II" | "III" | "IV" | "V" | "VI">(() => {
+    return isPromotedCycle2 ? "II" : "I";
+  });
   const [simulatedGrades, setSimulatedGrades] = useState<Record<string, number>>({});
 
   // Custom states for Image 1 and Image 2 High Fidelity replication
   const [expandedAttendanceCourse, setExpandedAttendanceCourse] = useState<string | null>("redes");
   const [selectedAcademicOption, setSelectedAcademicOption] = useState<string>("plan_curricular");
-  const [selectedSemesterFilter, setSelectedSemesterFilter] = useState<string>("01");
+  const [selectedSemesterFilter, setSelectedSemesterFilter] = useState<string>(() => {
+    return isPromotedCycle2 ? "02" : "01";
+  });
   const [selectedPlan, setSelectedPlan] = useState<string>("52");
-  const [selectedQueryPeriod, setSelectedQueryPeriod] = useState<string>("2027-I");
-  const [selectedAttendanceSemester, setSelectedAttendanceSemester] = useState<string>("2027-I");
+  const [selectedQueryPeriod, setSelectedQueryPeriod] = useState<string>(() => {
+    return isPromotedCycle2 ? "2027-II" : "2027-I";
+  });
+  const [selectedAttendanceSemester, setSelectedAttendanceSemester] = useState<string>(() => {
+    return isPromotedCycle2 ? "2027-II" : "2027-I";
+  });
   const [selectedCourseDetail, setSelectedCourseDetail] = useState<string>(() => {
     if (typeof window !== "undefined") {
       return sessionStorage.getItem("sfa_alumno_course_detail") || "";
@@ -154,6 +223,70 @@ export default function AlumnoDashboard({
     return "materiales";
   });
   const [simulationHWFiles, setSimulationHWFiles] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    // Sync backend Cycle I approval into localStorage so all tabs reflect it across browsers/incognito
+    const backendC1 = Array.isArray(cycleStatuses)
+      ? cycleStatuses.find((c: any) => c.cycleNumber === 1 && c.status === "Aprobado")
+      : null;
+    if (studentDni && backendC1) {
+      localStorage.setItem(`sfa_student_promoted_cycle2_${studentDni}`, "true");
+      if (!localStorage.getItem(`sfa_student_cycle_${studentDni}`)) {
+        localStorage.setItem(`sfa_student_cycle_${studentDni}`, "2");
+      }
+      if (!localStorage.getItem(`sfa_simulated_cycle1_${studentDni}`) && Array.isArray(backendC1.courses)) {
+        localStorage.setItem(`sfa_simulated_cycle1_${studentDni}`, JSON.stringify({
+          studentDni,
+          cycle: 1,
+          weightedAverage: backendC1.average,
+          courses: backendC1.courses.map((sc: any) => {
+            const parts = typeof sc.name === "string" ? sc.name.split("::") : [];
+            return {
+              code: parts.length > 1 ? parts[0] : (sc.code || ""),
+              name: parts.length > 1 ? parts.slice(1).join("::") : sc.name,
+              grade: sc.grade,
+              approved: sc.approved,
+            };
+          }),
+        }));
+      }
+      setStorageSync((k) => k + 1);
+    }
+
+    const backendC6 = Array.isArray(cycleStatuses)
+      ? cycleStatuses.find((c: any) => c.cycleNumber === 6 && c.status === "Aprobado")
+      : null;
+    if (studentDni && backendC6) {
+      localStorage.setItem(`sfa_student_promoted_${studentDni}`, "true");
+      localStorage.setItem(`sfa_student_graduated_all_${studentDni}`, "true");
+      localStorage.setItem(`sfa_student_cycle_${studentDni}`, "6");
+      localStorage.setItem(`sfa_student_status_${studentDni}`, "Egresado Lectivo");
+      setStorageSync((k) => k + 1);
+    }
+
+    // Cleanup any cross-contamination if a non-Mateo student (e.g. Valeria) had Electricidad Industrial data accidentally stored
+    if (studentDni && studentDni !== "74859612") {
+      const rawSim = localStorage.getItem(`sfa_simulated_cycle1_${studentDni}`);
+      const isAccidentalElec = rawSim && (rawSim.includes("EIND-101") || rawSim.includes("Electricidad"));
+      const isUnpromotedNewEnrollee = !backendC1 && enrollment?.academicStatus === "MATRICULADO" && localStorage.getItem(`sfa_student_promoted_cycle2_${studentDni}`) !== "true";
+      if (isAccidentalElec || isUnpromotedNewEnrollee) {
+        if (isAccidentalElec) {
+          localStorage.removeItem(`sfa_simulated_cycle1_${studentDni}`);
+        }
+        localStorage.removeItem(`sfa_student_promoted_cycle2_${studentDni}`);
+        localStorage.removeItem(`sfa_student_promoted_${studentDni}`);
+        localStorage.removeItem(`sfa_student_cycle_${studentDni}`);
+        localStorage.removeItem(`sfa_student_status_${studentDni}`);
+        localStorage.removeItem(`sfa_cycle2_payment_${studentDni}`);
+        localStorage.removeItem(`sfa_cycle2_validated_${studentDni}`);
+        localStorage.removeItem(`sfa_student_graduated_all_${studentDni}`);
+        localStorage.removeItem(`sfa_titulacion_enabled_${studentDni}`);
+        localStorage.removeItem(`sfa_grades_EIND-201_${studentDni}`);
+        localStorage.removeItem(`sfa_grades_cur_ei_201_${studentDni}`);
+      }
+    }
+  }, [studentDni, cycleStatuses]);
   const [expandedStudentWeeks, setExpandedStudentWeeks] = useState<Record<number, boolean>>({ 1: true });
 
   useEffect(() => {
@@ -275,13 +408,13 @@ export default function AlumnoDashboard({
     return () => { current = false; };
   }, []);
 
-  // Offline-only fallback. Live MPA programming always takes precedence.
+  // Realistic full morning shift schedule (Turno Mañana 08:00 AM - 01:00 PM) for Ciclo I Electricidad Industrial
   const DEFAULT_ELECTRICIDAD_TASKS = useMemo(() => [
     {
       id: "prog_ei_1_teo",
-      groupId: "gp_2027_i_ele_m",
-      courseId: "ele_p1_1",
-      teacherDni: "23456789",
+      groupId: "EI-I-A",
+      courseId: "cur_ei_101",
+      teacherDni: "99887766",
       classroomId: "aula_101",
       dayOfWeek: "Lunes",
       startTime: "08:00 AM",
@@ -291,9 +424,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_1_tal",
-      groupId: "gp_2027_i_ele_m",
-      courseId: "ele_p1_1",
-      teacherDni: "23456789",
+      groupId: "EI-I-A",
+      courseId: "cur_ei_101",
+      teacherDni: "99887766",
       classroomId: "lab_elec_1",
       dayOfWeek: "Lunes",
       startTime: "11:00 AM",
@@ -303,9 +436,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_2_teo",
-      groupId: "gp_2027_i_ele_m",
-      courseId: "ele_p1_2",
-      teacherDni: "20202020",
+      groupId: "EI-I-A",
+      courseId: "cur_ei_102",
+      teacherDni: "44556677",
       classroomId: "aula_102",
       dayOfWeek: "Martes",
       startTime: "08:00 AM",
@@ -315,9 +448,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_2_tal",
-      groupId: "gp_2027_i_ele_m",
-      courseId: "ele_p1_2",
-      teacherDni: "20202020",
+      groupId: "EI-I-A",
+      courseId: "cur_ei_102",
+      teacherDni: "44556677",
       classroomId: "lab_elec_3",
       dayOfWeek: "Martes",
       startTime: "11:00 AM",
@@ -327,9 +460,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_3_teo",
-      groupId: "gp_2027_i_ele_m",
-      courseId: "ele_p1_3",
-      teacherDni: "20202020",
+      groupId: "EI-I-A",
+      courseId: "cur_ei_103",
+      teacherDni: "66778899",
       classroomId: "aula_101",
       dayOfWeek: "Miércoles",
       startTime: "08:00 AM",
@@ -339,9 +472,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_3_tal",
-      groupId: "gp_2027_i_ele_m",
-      courseId: "ele_p1_3",
-      teacherDni: "20202020",
+      groupId: "EI-I-A",
+      courseId: "cur_ei_103",
+      teacherDni: "66778899",
       classroomId: "lab_elec_1",
       dayOfWeek: "Miércoles",
       startTime: "11:00 AM",
@@ -351,9 +484,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_5_lab",
-      groupId: "gp_2027_i_ele_m",
-      courseId: "ele_p1_5",
-      teacherDni: "99887766",
+      groupId: "EI-I-A",
+      courseId: "cur_ei_105",
+      teacherDni: "77889900",
       classroomId: "aula_101",
       dayOfWeek: "Jueves",
       startTime: "08:00 AM",
@@ -363,9 +496,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_4_pra",
-      groupId: "gp_2027_i_ele_m",
-      courseId: "ele_p1_4",
-      teacherDni: "99887766",
+      groupId: "EI-I-A",
+      courseId: "cur_ei_104",
+      teacherDni: "88990011",
       classroomId: "aula_101",
       dayOfWeek: "Jueves",
       startTime: "11:00 AM",
@@ -375,9 +508,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_1_med",
-      groupId: "gp_2027_i_ele_m",
-      courseId: "ele_p1_1",
-      teacherDni: "23456789",
+      groupId: "EI-I-A",
+      courseId: "cur_ei_101",
+      teacherDni: "99887766",
       classroomId: "lab_elec_1",
       dayOfWeek: "Viernes",
       startTime: "08:00 AM",
@@ -387,9 +520,9 @@ export default function AlumnoDashboard({
     },
     {
       id: "prog_ei_2_mon",
-      groupId: "gp_2027_i_ele_m",
-      courseId: "ele_p1_2",
-      teacherDni: "20202020",
+      groupId: "EI-I-A",
+      courseId: "cur_ei_102",
+      teacherDni: "44556677",
       classroomId: "lab_elec_3",
       dayOfWeek: "Viernes",
       startTime: "11:00 AM",
@@ -399,21 +532,167 @@ export default function AlumnoDashboard({
     }
   ], []);
 
+  // Realistic full morning shift schedule (Turno Mañana 08:00 AM - 01:00 PM) for Ciclo II Electricidad Industrial (Grupo EI-II-A)
+  const DEFAULT_ELECTRICIDAD_CICLO2_TASKS = useMemo(() => [
+    {
+      id: "prog_ei2_202_teo",
+      groupId: "EI-II-A",
+      courseId: "cur_ei_202",
+      teacherDni: "44556677",
+      classroomId: "aula_102",
+      dayOfWeek: "Lunes",
+      startTime: "08:00 AM",
+      endTime: "10:00 AM",
+      sessionType: "Teoría",
+      pedagogicalHours: 2
+    },
+    {
+      id: "prog_ei2_202_lab",
+      groupId: "EI-II-A",
+      courseId: "cur_ei_202",
+      teacherDni: "44556677",
+      classroomId: "lab_elec_3",
+      dayOfWeek: "Lunes",
+      startTime: "11:00 AM",
+      endTime: "01:00 PM",
+      sessionType: "Laboratorio",
+      pedagogicalHours: 2
+    },
+    {
+      id: "prog_ei2_201_teo",
+      groupId: "EI-II-A",
+      courseId: "cur_ei_201",
+      teacherDni: "99887766",
+      classroomId: "aula_101",
+      dayOfWeek: "Martes",
+      startTime: "08:00 AM",
+      endTime: "10:00 AM",
+      sessionType: "Teoría",
+      pedagogicalHours: 2
+    },
+    {
+      id: "prog_ei2_201_lab",
+      groupId: "EI-II-A",
+      courseId: "cur_ei_201",
+      teacherDni: "99887766",
+      classroomId: "lab_elec_1",
+      dayOfWeek: "Martes",
+      startTime: "11:00 AM",
+      endTime: "01:00 PM",
+      sessionType: "Laboratorio",
+      pedagogicalHours: 2
+    },
+    {
+      id: "prog_ei2_202_pra",
+      groupId: "EI-II-A",
+      courseId: "cur_ei_202",
+      teacherDni: "44556677",
+      classroomId: "lab_elec_3",
+      dayOfWeek: "Miércoles",
+      startTime: "08:00 AM",
+      endTime: "10:00 AM",
+      sessionType: "Laboratorio",
+      pedagogicalHours: 2
+    },
+    {
+      id: "prog_ei2_204_cad",
+      groupId: "EI-II-A",
+      courseId: "cur_ei_204",
+      teacherDni: "88990011",
+      classroomId: "lab_elec_2",
+      dayOfWeek: "Miércoles",
+      startTime: "11:00 AM",
+      endTime: "01:00 PM",
+      sessionType: "Laboratorio",
+      pedagogicalHours: 2
+    },
+    {
+      id: "prog_ei2_201_alt",
+      groupId: "EI-II-A",
+      courseId: "cur_ei_201",
+      teacherDni: "99887766",
+      classroomId: "lab_elec_1",
+      dayOfWeek: "Jueves",
+      startTime: "08:00 AM",
+      endTime: "10:00 AM",
+      sessionType: "Laboratorio",
+      pedagogicalHours: 2
+    },
+    {
+      id: "prog_ei2_205_ing",
+      groupId: "EI-II-A",
+      courseId: "cur_ei_205",
+      teacherDni: "77889900",
+      classroomId: "aula_101",
+      dayOfWeek: "Jueves",
+      startTime: "11:00 AM",
+      endTime: "01:00 PM",
+      sessionType: "Teoría",
+      pedagogicalHours: 2
+    },
+    {
+      id: "prog_ei2_203_med1",
+      groupId: "EI-II-A",
+      courseId: "cur_ei_203",
+      teacherDni: "66778899",
+      classroomId: "lab_elec_1",
+      dayOfWeek: "Viernes",
+      startTime: "08:00 AM",
+      endTime: "10:00 AM",
+      sessionType: "Laboratorio",
+      pedagogicalHours: 2
+    },
+    {
+      id: "prog_ei2_203_med2",
+      groupId: "EI-II-A",
+      courseId: "cur_ei_203",
+      teacherDni: "66778899",
+      classroomId: "lab_elec_1",
+      dayOfWeek: "Viernes",
+      startTime: "11:00 AM",
+      endTime: "01:00 PM",
+      sessionType: "Laboratorio",
+      pedagogicalHours: 2
+    }
+  ], []);
+
+  const isContabilidad = enrollment.programId === "contabilidad" || currentProgram?.name?.toLowerCase().includes("contab");
+  const isElectricidad = !isContabilidad && (studentDni === "74859612" || enrollment.programId === "electronica" || currentProgram?.name?.toLowerCase().includes("electricidad"));
+
   // Map student shift and career to find their registered group in MPA
   const studentGroup = useMemo(() => {
     if (enrollment.groupId) {
+      const exact = mpaPlanningData.groups.find(
+        (g: any) => g.id === enrollment.groupId || g.name === enrollment.groupId
+      );
+      if (exact) return exact;
       const found = mpaPlanningData.groups.find((g: any) =>
-        g.id === enrollment.groupId ||
         (enrollment.groupId.includes("ele") && g.id.includes("electronica")) ||
-        (enrollment.groupId.includes("con") && g.id.includes("contabilidad"))
+        (enrollment.groupId.includes("con") && g.id.includes("contabilidad")) ||
+        (enrollment.groupId.includes("CONT") && g.id.includes("CONT"))
       );
       if (found) return found;
     }
-    const shiftMapped = enrollment.shift === "Mañana" ? "sh_m" : enrollment.shift === "Tarde" ? "sh_t" : "sh_n";
-    return mpaPlanningData.groups.find(
-      (g: any) => g.careerId === enrollment.programId && g.shiftId === shiftMapped && g.cycle === 1
-    ) || mpaPlanningData.groups.find((g: any) => g.careerId === enrollment.programId && g.cycle === 1) || mpaPlanningData.groups[0];
-  }, [enrollment, mpaPlanningData]);
+    const shiftMapped = enrollment.shift === "Mañana" ? "shift_manana" : enrollment.shift === "Tarde" ? "shift_tarde" : "shift_noche";
+    const foundCareerGroup = mpaPlanningData.groups.find(
+      (g: any) => g.careerId === enrollment.programId && (g.shiftId === shiftMapped || g.shiftId === "sh_m") && g.cycle === (isPromotedCycle2 ? 2 : 1)
+    ) || mpaPlanningData.groups.find((g: any) => g.careerId === enrollment.programId && g.cycle === (isPromotedCycle2 ? 2 : 1));
+
+    if (foundCareerGroup) return foundCareerGroup;
+
+    if (isCycle2Paid || isPromotedCycle2) {
+      return {
+        id: isContabilidad ? "CONT-II-A" : "EI-II-A",
+        name: isContabilidad ? "CONT-II-A" : "EI-II-A",
+        careerId: enrollment.programId,
+        shiftId: "shift_manana",
+        cycle: 2,
+        capacity: 35,
+        periodId: "periodo-2027-ii"
+      } as any;
+    }
+    return mpaPlanningData.groups.find((g: any) => g.careerId === enrollment.programId) || mpaPlanningData.groups[0];
+  }, [enrollment, mpaPlanningData, isCycle2Paid, isPromotedCycle2, isContabilidad]);
 
   // The main group supplies regular courses; individual course assignments may use another shift.
   const studentTasks = useMemo(() => {
@@ -423,14 +702,16 @@ export default function AlumnoDashboard({
       registeredCourses: enrollment.registeredCourses,
       courseGroupAssignments: enrollment.courseGroupAssignments,
     });
-
-    // Never replace a partial but real timetable. Use demo data only when MPA
-    // supplied no programming at all (for example, an offline first load).
-    if (tasks.length === 0 && mpaPlanningData.tasks.length === 0 && enrollment.programId === "electronica") {
-      return DEFAULT_ELECTRICIDAD_TASKS;
+    if (tasks.length > 0) {
+      return tasks;
     }
-    return tasks;
-  }, [studentGroup, mpaPlanningData.tasks, enrollment.courseGroupAssignments, enrollment.registeredCourses, enrollment.programId, DEFAULT_ELECTRICIDAD_TASKS]);
+    // Los datos de demostración solo se usan cuando MPA todavía no tiene
+    // ninguna programación; nunca reemplazan un horario real incompleto.
+    if (isElectricidad && mpaPlanningData.tasks.length === 0) {
+      return (isCycle2Paid || isPromotedCycle2) ? DEFAULT_ELECTRICIDAD_CICLO2_TASKS : DEFAULT_ELECTRICIDAD_TASKS;
+    }
+    return [];
+  }, [studentGroup, mpaPlanningData.tasks, enrollment.courseGroupAssignments, enrollment.registeredCourses, DEFAULT_ELECTRICIDAD_TASKS, DEFAULT_ELECTRICIDAD_CICLO2_TASKS, isCycle2Paid, isPromotedCycle2, isElectricidad]);
 
   // Build dynamic courses list combining MAMC/MPA Malla and Programación
   const dynamicMpaCourses = useMemo(() => {
@@ -442,27 +723,31 @@ export default function AlumnoDashboard({
       const associatedTasks = studentTasks.filter((t: any) => t.courseId === courseId);
       const primaryTask = associatedTasks[0];
       const registration = enrollment.registeredCourses?.find((item) => item.courseId === courseId);
-
       const classroomObj = mpaPlanningData.classrooms.find((c: any) => c.id === primaryTask?.classroomId);
 
       const courseFallbackNames: Record<string, { name: string; code: string; credits: number }> = {
-        "ele_p1_1": { name: "Instalaciones Eléctricas de Interiores", code: "EEI-101", credits: 4 },
-        "ele_p1_2": { name: "Circuitos Eléctricos I", code: "EEI-102", credits: 4 },
-        "ele_p1_3": { name: "Dibujo Técnico Eléctrico", code: "EEI-103", credits: 2 },
-        "ele_p1_4": { name: "Mediciones Eléctricas", code: "EEI-104", credits: 3 },
-        "ele_p1_5": { name: "Matemática Aplicada I", code: "EEI-105", credits: 3 },
-        "ele_p1_6": { name: "Comunicación y Redacción Técnica", code: "EEI-106", credits: 2 },
-        "cur_ei_101": { name: "Instalaciones Eléctricas de Interiores", code: "EEI-101", credits: 4 },
-        "cur_ei_102": { name: "Circuitos Eléctricos I", code: "EEI-102", credits: 4 },
-        "cur_ei_103": { name: "Dibujo Técnico Eléctrico", code: "EEI-103", credits: 2 },
-        "cur_ei_104": { name: "Mediciones Eléctricas", code: "EEI-104", credits: 3 },
-        "cur_ei_105": { name: "Matemática Aplicada I", code: "EEI-105", credits: 3 },
-        "EEI-101": { name: "Instalaciones Eléctricas de Interiores", code: "EEI-101", credits: 4 },
-        "EEI-102": { name: "Circuitos Eléctricos I", code: "EEI-102", credits: 4 },
-        "EEI-103": { name: "Dibujo Técnico Eléctrico", code: "EEI-103", credits: 2 },
-        "EEI-104": { name: "Mediciones Eléctricas", code: "EEI-104", credits: 3 },
-        "EEI-105": { name: "Matemática Aplicada I", code: "EEI-105", credits: 3 },
-        "EEI-106": { name: "Comunicación y Redacción Técnica", code: "EEI-106", credits: 2 }
+        "cur_ei_101": { name: "Fundamentos de Electricidad y Circuitos CC", code: "EIND-101", credits: 4 },
+        "cur_ei_102": { name: "Instalaciones Eléctricas de Edificaciones", code: "EIND-102", credits: 4 },
+        "cur_ei_103": { name: "Seguridad e Higiene Industrial en Baja Tensión", code: "EIND-103", credits: 3 },
+        "cur_ei_104": { name: "Matemática Aplicada a la Tecnología Eléctrica", code: "EIND-104", credits: 3 },
+        "cur_ei_105": { name: "Comunicación y Tecnologías Digitales", code: "EIND-105", credits: 2 },
+        "cur_ei_201": { name: "Circuitos Eléctricos en Corriente Alterna", code: "EIND-201", credits: 4 },
+        "EIND-101": { name: "Fundamentos de Electricidad y Circuitos CC", code: "EIND-101", credits: 4 },
+        "EIND-102": { name: "Instalaciones Eléctricas de Edificaciones", code: "EIND-102", credits: 4 },
+        "EIND-103": { name: "Seguridad e Higiene Industrial en Baja Tensión", code: "EIND-103", credits: 3 },
+        "EIND-104": { name: "Matemática Aplicada a la Tecnología Eléctrica", code: "EIND-104", credits: 3 },
+        "EIND-105": { name: "Comunicación y Tecnologías Digitales", code: "EIND-105", credits: 2 },
+        "EIND-201": { name: "Circuitos Eléctricos en Corriente Alterna", code: "EIND-201", credits: 4 },
+        "cur_co_101": { name: "Fundamentos de Contabilidad y Doctrina Contable", code: "CONT-101", credits: 4 },
+        "cur_co_102": { name: "Documentación Comercial, Mercantil y Bancaria", code: "CONT-102", credits: 4 },
+        "cur_co_103": { name: "Matemática Financiera y Comercial", code: "CONT-103", credits: 3 },
+        "cur_co_104": { name: "Legislación Comercial y Societaria", code: "CONT-104", credits: 3 },
+        "cur_co_105": { name: "Comunicación y Competencias Digitales", code: "CONT-105", credits: 2 },
+        "CONT-101": { name: "Fundamentos de Contabilidad y Doctrina Contable", code: "CONT-101", credits: 4 },
+        "CONT-102": { name: "Documentación Comercial, Mercantil y Bancaria", code: "CONT-102", credits: 4 },
+        "CONT-103": { name: "Matemática Financiera y Comercial", code: "CONT-103", credits: 3 },
+        "CONT-104": { name: "Legislación Comercial y Societaria", code: "CONT-104", credits: 3 },
+        "CONT-105": { name: "Comunicación y Competencias Digitales", code: "CONT-105", credits: 2 }
       };
 
       const teacherFallbackNames: Record<string, string> = {
@@ -474,12 +759,17 @@ export default function AlumnoDashboard({
         "40112233": "Ing. Manuel Ramos Salazar",
         "41223344": "Ing. Carlos Alberto Mendoza Quispe",
         "42334455": "Ing. Jorge Luis Paucar Silva",
-        "43445566": "Lic. Fernando Gabriel Díaz Torres"
+        "43445566": "Lic. Fernando Gabriel Díaz Torres",
+        "22334455": "Lic. Patricia Elena Benavides Silva",
+        "88776655": "Lic. Patricia Elena Benavides Silva",
+        "33445566": "Dr. Roberto Carlos Vega Santos"
       };
 
       const classroomFallbackNames: Record<string, string> = {
         "aula_101": "Aula 101 - Pabellón A",
         "aula_102": "Aula 102 - Pabellón A",
+        "aula_201": "Aula 201 • Pabellón C",
+        "lab_cont_1": "Laboratorio de Contabilidad y Finanzas",
         "lab_elec_1": "Taller de Máquinas Eléctricas y Tableros",
         "lab_elec_2": "Laboratorio de Cómputo y Simulación",
         "lab_elec_3": "Taller de Instalaciones Eléctricas y Redes BT",
@@ -495,7 +785,6 @@ export default function AlumnoDashboard({
       const courseCode = courseObj ? courseObj.code : (fallback?.code || courseId || "UD-101");
       const credits = courseObj ? courseObj.credits : (fallback?.credits || primaryTask?.pedagogicalHours || 4);
       const classroomName = classroomObj ? classroomObj.name : (classroomFallbackNames[primaryTask?.classroomId || ""] || "Aula Asignada");
-
       const relatedDbCourses = courses.filter((cItem: any) =>
         cItem.code === courseCode ||
         cItem.code?.startsWith(`${courseCode}-`) ||
@@ -534,7 +823,7 @@ export default function AlumnoDashboard({
         teacherName: teacherFullName,
         career: enrollment.programId === "electronica" ? "Electricidad Industrial" : "Contabilidad",
         group: mpaPlanningData.groups.find((group: any) => group.id === effectiveGroupId)?.name || studentGroup?.name || "Grupo A",
-        cycle: "Ciclo I",
+        cycle: (courseCode.includes("-20") || courseObj?.referenceCycle === 2 || courseObj?.cycle === 2) ? "Ciclo II" : "Ciclo I",
         startDate: mpaPlanningData.periods?.find((p: any) => p.id === studentGroup?.periodId)?.startDate || "2027-03-22",
         endDate: mpaPlanningData.periods?.find((p: any) => p.id === studentGroup?.periodId)?.endDate || "2027-07-30",
         studentCount: studentGroup?.capacity || 30,
@@ -565,15 +854,251 @@ export default function AlumnoDashboard({
         endDate: mpaPlanningData.periods?.find((p: any) => p.id === studentGroup?.periodId)?.endDate || "2027-07-30",
         studentCount: studentGroup?.capacity || 30,
         description: `Unidad didáctica del Ciclo I correspondiente al plan de estudios oficial de ${enrollment.programId === "electronica" ? "Electricidad Industrial" : "Contabilidad"}.`,
-        formula: `NF = ${getCourseFormula(c.code).expression}`
+        formula: `NF = ${getCourseFormula(c.code).expression}`,
+        attendanceCourseIds: Array.from(new Set([c.id, `cur-${c.id}`, c.code].filter(Boolean)))
       }));
   }, [catalogCourses, enrollment.programId, enrollment.shift, studentGroup, mpaPlanningData.periods]);
 
-  const studentCourses = dynamicMpaCourses.length > 0
+  const ciclo2Courses = useMemo(() => (isContabilidad ? [
+    {
+      id: "cur_co_201",
+      name: "Contabilidad General y Plan Contable General Empresarial",
+      code: "CONT-201",
+      credits: 4,
+      classroom: "Aula 201 • Pabellón C",
+      schedule: "Lunes y Miércoles 08:00 AM - 11:00 AM",
+      teacherDni: "88776655",
+      teacherName: "Lic. Patricia Elena Benavides Silva",
+      career: "Contabilidad",
+      group: "CONT-II-A",
+      cycle: "Ciclo II",
+      startDate: "2027-08-16",
+      endDate: "2027-12-17",
+      studentCount: 30,
+      description: "Unidad didáctica del Ciclo II. Aplicación integral del PCGE modificado, registro de libros principales y auxiliares.",
+      formula: "NF = 0.20*NPA + 0.20*PC1 + 0.20*PC2 + 0.40*EX_FINAL"
+    },
+    {
+      id: "cur_co_202",
+      name: "Títulos Valores y Operaciones Financieras",
+      code: "CONT-202",
+      credits: 4,
+      classroom: "Aula 202 • Pabellón C",
+      schedule: "Martes y Jueves 08:00 AM - 11:00 AM",
+      teacherDni: "41223344",
+      teacherName: "Lic. Marco Antonio Paredes Quispe",
+      career: "Contabilidad",
+      group: "CONT-II-A",
+      cycle: "Ciclo II",
+      startDate: "2027-08-16",
+      endDate: "2027-12-17",
+      studentCount: 30,
+      description: "Ley de Títulos Valores, letras de cambio, pagarés, facturas negociables y operaciones bancarias.",
+      formula: "NF = 0.20*NPA + 0.20*PC1 + 0.20*PC2 + 0.40*EX_FINAL"
+    },
+    {
+      id: "cur_co_203",
+      name: "Estadística Aplicada a la Gestión Contable",
+      code: "CONT-203",
+      credits: 3,
+      classroom: "Aula 203 • Pabellón C",
+      schedule: "Viernes 08:00 AM - 12:00 PM",
+      teacherDni: "42334455",
+      teacherName: "Lic. Carlos Enrique Vásquez Torres",
+      career: "Contabilidad",
+      group: "CONT-II-A",
+      cycle: "Ciclo II",
+      startDate: "2027-08-16",
+      endDate: "2027-12-17",
+      studentCount: 30,
+      description: "Estadística descriptiva e inferencial aplicada al análisis de datos contables y auditoría.",
+      formula: "NF = 0.20*NPA + 0.30*PC1 + 0.50*EX_FINAL"
+    },
+    {
+      id: "cur_co_204",
+      name: "Ofimática Aplicada a los Negocios (Excel Contable)",
+      code: "CONT-204",
+      credits: 3,
+      classroom: "Lab. Contable 1 • Pabellón C",
+      schedule: "Miércoles 02:00 PM - 06:00 PM",
+      teacherDni: "77889900",
+      teacherName: "Lic. Sofía Lorena Valenzuela Ríos",
+      career: "Contabilidad",
+      group: "CONT-II-A",
+      cycle: "Ciclo II",
+      startDate: "2027-08-16",
+      endDate: "2027-12-17",
+      studentCount: 30,
+      description: "Tablas dinámicas, funciones financieras, macros y automatización de reportes contables en Excel.",
+      formula: "NF = 0.30*NPA + 0.30*PROY + 0.40*EX_FINAL"
+    },
+    {
+      id: "cur_co_205",
+      name: "Inglés Técnico para Negocios y Finanzas",
+      code: "CONT-205",
+      credits: 2,
+      classroom: "Aula 205 • Pabellón C",
+      schedule: "Lunes 02:00 PM - 05:00 PM",
+      teacherDni: "55667788",
+      teacherName: "Lic. Carmen Luzardo",
+      career: "Contabilidad",
+      group: "CONT-II-A",
+      cycle: "Ciclo II",
+      startDate: "2027-08-16",
+      endDate: "2027-12-17",
+      studentCount: 30,
+      description: "Terminología contable y financiera en inglés aplicada a normas NIIF y reportes gerenciales.",
+      formula: "NF = 0.30*NPA + 0.30*ORAL + 0.40*EX_FINAL"
+    }
+  ] : [
+    {
+      id: "cur_ei_201",
+      name: "Circuitos Eléctricos en Corriente Alterna",
+      code: "EIND-201",
+      credits: 4,
+      classroom: "Aula 201 • Pabellón A",
+      schedule: "Martes y Jueves 08:00 AM - 12:00 PM",
+      teacherDni: "08529631",
+      teacherName: "Ing. Manuel Ramos Salazar",
+      career: "Electricidad Industrial",
+      group: "EI-II-A",
+      cycle: "Ciclo II",
+      startDate: "2027-08-16",
+      endDate: "2027-12-17",
+      studentCount: 30,
+      description: "Unidad didáctica del Ciclo II. Análisis de formas de onda senoidales, fasores, potencia activa, reactiva y aparente en circuitos RLC.",
+      formula: "NF = 0.20*NPA + 0.20*PC1 + 0.20*PC2 + 0.40*EX_FINAL"
+    },
+    {
+      id: "cur_ei_202",
+      name: "Electrónica Analógica y de Potencia Básica",
+      code: "EIND-202",
+      credits: 4,
+      classroom: "Taller de Electrónica 102",
+      schedule: "Lunes y Miércoles 08:00 AM - 12:00 PM",
+      teacherDni: "44556677",
+      teacherName: "Ing. Carlos Alberto Mendoza Quispe",
+      career: "Electricidad Industrial",
+      group: "EI-II-A",
+      cycle: "Ciclo II",
+      startDate: "2027-08-16",
+      endDate: "2027-12-17",
+      studentCount: 30,
+      description: "Diodos, transistores BJT y MOSFET, tiristores, rectificación controlada y fuentes conmutadas.",
+      formula: "NF = 0.25*NPA + 0.25*PC1 + 0.25*PC2 + 0.25*EX_FINAL"
+    },
+    {
+      id: "cur_ei_203",
+      name: "Taller de Medidas e Instrumentos Eléctricos",
+      code: "EIND-203",
+      credits: 3,
+      classroom: "Lab. Medidas Eléctricas 103",
+      schedule: "Viernes 08:00 AM - 01:00 PM",
+      teacherDni: "77889900",
+      teacherName: "Lic. Jorge Luis Paucar Silva",
+      career: "Electricidad Industrial",
+      group: "EI-II-A",
+      cycle: "Ciclo II",
+      startDate: "2027-08-16",
+      endDate: "2027-12-17",
+      studentCount: 30,
+      description: "Uso de osciloscopios, analizadores de redes, vatímetros, telurómetros y megóhmetros.",
+      formula: "NF = 0.30*NPA + 0.30*LAB + 0.40*EX_FINAL"
+    },
+    {
+      id: "cur_ei_204",
+      name: "Dibujo y CAD Electrotécnico (AutoCAD Electrical)",
+      code: "EIND-204",
+      credits: 3,
+      classroom: "Centro de Cómputo CAD 204",
+      schedule: "Miércoles 02:00 PM - 06:00 PM",
+      teacherDni: "33221100",
+      teacherName: "Ing. Fernando Gabriel Díaz Torres",
+      career: "Electricidad Industrial",
+      group: "EI-II-A",
+      cycle: "Ciclo II",
+      startDate: "2027-08-16",
+      endDate: "2027-12-17",
+      studentCount: 30,
+      description: "Diseño y diagramación de planos unifilares, esquemas de fuerza y mando según norma IEC.",
+      formula: "NF = 0.30*NPA + 0.30*PROY + 0.40*EX_FINAL"
+    },
+    {
+      id: "cur_ei_205",
+      name: "Inglés Técnico para Electricidad",
+      code: "EIND-205",
+      credits: 2,
+      classroom: "Aula 205 • Pabellón B",
+      schedule: "Lunes 02:00 PM - 05:00 PM",
+      teacherDni: "55667788",
+      teacherName: "Prof. Sofía Lorena Valenzuela Ríos",
+      career: "Electricidad Industrial",
+      group: "EI-II-A",
+      cycle: "Ciclo II",
+      startDate: "2027-08-16",
+      endDate: "2027-12-17",
+      studentCount: 30,
+      description: "Terminología técnica en inglés aplicada a manuales de equipos, datasheets y normas internacionales.",
+      formula: "NF = 0.30*NPA + 0.30*ORAL + 0.40*EX_FINAL"
+    }
+  ]), [isContabilidad]);
+
+  const baseStudentCourses = dynamicMpaCourses.length > 0
     ? dynamicMpaCourses
     : (ciclo1Courses.length > 0 ? ciclo1Courses : courses.filter((c: any) => c.careerId === enrollment.programId || c.career === currentProgram?.name));
 
-  const enrichedCourses = studentCourses.map((c) => {
+  const ciclo6Courses = useMemo(() => {
+    const dynamicC6 = catalogCourses.filter(
+      (c: any) =>
+        c.careerId === enrollment.programId &&
+        (Number(c.cycle ?? c.referenceCycle) === 6 || Number(c.referenceCycle ?? c.cycle) === 6)
+    );
+    if (dynamicC6.length > 0) {
+      return dynamicC6.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        code: c.code,
+        credits: c.credits || 3,
+        classroom: isContabilidad ? "Aula 601 • Pabellón C" : "Taller 601 • Pabellón A",
+        schedule: "Lunes a Viernes 08:00 AM - 12:00 PM",
+        teacherDni: isContabilidad ? "88776655" : "08529631",
+        teacherName: isContabilidad ? "Lic. Patricia Elena Benavides Silva" : "Ing. Manuel Ramos Salazar",
+        career: currentProgram?.name || enrollment.programId,
+        group: isContabilidad ? "CONT-VI-A" : "EI-VI-A",
+        cycle: "Ciclo VI",
+        startDate: "2029-08-16",
+        endDate: "2029-12-17",
+        studentCount: 30,
+        description: `Unidad didáctica del Ciclo VI de ${currentProgram?.name || enrollment.programId}.`,
+        formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF"
+      }));
+    }
+    return isContabilidad ? [
+      { id: "cur_co_601", name: "Proyecto Integrador de Gestión Contable y Tributaria", code: "CONT-601", credits: 5, classroom: "Aula 601 • Pabellón C", schedule: "Lunes y Miércoles 08:00 AM - 11:00 AM", teacherDni: "88776655", teacherName: "Lic. Patricia Elena Benavides Silva", career: "Contabilidad", group: "CONT-VI-A", cycle: "Ciclo VI", startDate: "2029-08-16", endDate: "2029-12-17", studentCount: 30, description: "Proyecto integrador final de gestión contable y tributaria.", formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF" },
+      { id: "cur_co_602", name: "Auditoría Tributaria, Fiscalización y Peritaje Contable", code: "CONT-602", credits: 4, classroom: "Aula 602 • Pabellón C", schedule: "Martes y Jueves 08:00 AM - 11:00 AM", teacherDni: "41223344", teacherName: "Lic. Marco Antonio Paredes Quispe", career: "Contabilidad", group: "CONT-VI-A", cycle: "Ciclo VI", startDate: "2029-08-16", endDate: "2029-12-17", studentCount: 30, description: "Fiscalización SUNAT y peritaje contable judicial.", formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF" },
+      { id: "cur_co_603", name: "Análisis e Interpretación de Estados Financieros", code: "CONT-603", credits: 3, classroom: "Aula 603 • Pabellón C", schedule: "Viernes 08:00 AM - 12:00 PM", teacherDni: "42334455", teacherName: "Lic. Carlos Enrique Vásquez Torres", career: "Contabilidad", group: "CONT-VI-A", cycle: "Ciclo VI", startDate: "2029-08-16", endDate: "2029-12-17", studentCount: 30, description: "Ratios financieros, análisis vertical/horizontal y toma de decisiones.", formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF" },
+      { id: "cur_co_604", name: "Control Interno y Gestión Integral de Riesgos (COSO)", code: "CONT-604", credits: 2, classroom: "Aula 604 • Pabellón C", schedule: "Miércoles 02:00 PM - 05:00 PM", teacherDni: "88776655", teacherName: "Lic. Patricia Elena Benavides Silva", career: "Contabilidad", group: "CONT-VI-A", cycle: "Ciclo VI", startDate: "2029-08-16", endDate: "2029-12-17", studentCount: 30, description: "Marco COSO y evaluación de riesgos empresariales.", formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF" },
+      { id: "cur_co_605", name: "Legislación Laboral y Relaciones de Trabajo", code: "CONT-605", credits: 2, classroom: "Aula 605 • Pabellón C", schedule: "Lunes 02:00 PM - 05:00 PM", teacherDni: "33445566", teacherName: "Abg. Rosa María Flores Huamán", career: "Contabilidad", group: "CONT-VI-A", cycle: "Ciclo VI", startDate: "2029-08-16", endDate: "2029-12-17", studentCount: 30, description: "Regímenes laborales especiales y relaciones colectivas.", formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF" }
+    ] : [
+      { id: "cur_ei_601", name: "Integración de Sistemas Automatizados y Robótica", code: "EIND-601", credits: 4, classroom: "Taller Robótica Industrial", schedule: "Lunes y Miércoles 08:00 AM - 11:00 AM", teacherDni: "44556677", teacherName: "Ing. Roberto Chávez Peña", career: "Electricidad Industrial", group: "EI-VI-A", cycle: "Ciclo VI", startDate: "2029-08-16", endDate: "2029-12-17", studentCount: 30, description: "Integración de celdas robotizadas y automatización.", formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF" },
+      { id: "cur_ei_602", name: "Mantenimiento Predictivo y Gestión de Activos Eléctricos", code: "EIND-602", credits: 4, classroom: "Lab. Predictivo 602", schedule: "Martes y Jueves 08:00 AM - 11:00 AM", teacherDni: "08529631", teacherName: "Ing. Manuel Ramos Salazar", career: "Electricidad Industrial", group: "EI-VI-A", cycle: "Ciclo VI", startDate: "2029-08-16", endDate: "2029-12-17", studentCount: 30, description: "Termografía, análisis vibracional y gestión de activos.", formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF" },
+      { id: "cur_ei_603", name: "Proyectos Electromecánicos y Gestión de Obras", code: "EIND-603", credits: 3, classroom: "Aula de Proyectos 603", schedule: "Viernes 08:00 AM - 12:00 PM", teacherDni: "66778899", teacherName: "Ing. Walter Fernández", career: "Electricidad Industrial", group: "EI-VI-A", cycle: "Ciclo VI", startDate: "2029-08-16", endDate: "2029-12-17", studentCount: 30, description: "Elaboración y supervisión de proyectos electromecánicos.", formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF" },
+      { id: "cur_ei_604", name: "Proyecto de Innovación y Titulación EFSRT", code: "EIND-604", credits: 3, classroom: "Taller de Titulación", schedule: "Miércoles 02:00 PM - 05:00 PM", teacherDni: "08529631", teacherName: "Ing. Manuel Ramos Salazar", career: "Electricidad Industrial", group: "EI-VI-A", cycle: "Ciclo VI", startDate: "2029-08-16", endDate: "2029-12-17", studentCount: 30, description: "Proyecto productivo e innovación tecnológica para titulación.", formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF" },
+      { id: "cur_ei_605", name: "Emprendimiento y Gestión Empresarial", code: "EIND-605", credits: 2, classroom: "Aula 605", schedule: "Lunes 02:00 PM - 05:00 PM", teacherDni: "77889900", teacherName: "Lic. Elena Gómez", career: "Electricidad Industrial", group: "EI-VI-A", cycle: "Ciclo VI", startDate: "2029-08-16", endDate: "2029-12-17", studentCount: 30, description: "Planes de negocio y gestión empresarial.", formula: "NF = 0.20*EC1 + 0.30*EP + 0.20*EC2 + 0.30*EF" }
+    ];
+  }, [catalogCourses, enrollment.programId, isContabilidad, currentProgram?.name]);
+
+  const studentCourses = useMemo(() => {
+    if (isGraduated) {
+      return ciclo6Courses;
+    }
+    if (isCycle2Paid || isPromotedCycle2) {
+      return ciclo2Courses;
+    }
+    return baseStudentCourses;
+  }, [baseStudentCourses, isGraduated, ciclo6Courses, isCycle2Paid, isPromotedCycle2, ciclo2Courses]);
+
+  const enrichSingleCourse = useCallback((c: any) => {
     let iconType = "BarChart3";
     if (c.code.includes("101") || c.name.toLowerCase().includes("automatización") || c.name.toLowerCase().includes("control")) {
       iconType = "Cpu";
@@ -594,7 +1119,12 @@ export default function AlumnoDashboard({
       (course as any)._id === c.id
     );
 
-    const matchIds = new Set<string>([c.id, c.code]);
+    const matchIds = new Set<string>([
+      c.id,
+      c.id?.replace(/^cur-/, ""),
+      c.code,
+      ...(c.attendanceCourseIds || [])
+    ].filter(Boolean));
     relatedDbCourses.forEach((rc: any) => {
       if (rc.id) matchIds.add(rc.id);
       if (rc._id) matchIds.add(rc._id);
@@ -638,30 +1168,53 @@ export default function AlumnoDashboard({
     // Check if student has simulated cycle 1 completion from MGE
     const simCourse = (() => {
       try {
+        const isMateoDni = studentDni === "74859612";
         const rawSim = typeof window !== "undefined" ? (
           localStorage.getItem(`sfa_simulated_cycle1_${studentDni}`) ||
-          localStorage.getItem("sfa_simulated_cycle1_74859612") ||
-          localStorage.getItem("sfa_simulated_cycle1")
+          (isMateoDni ? (localStorage.getItem("sfa_simulated_cycle1_74859612") || localStorage.getItem("sfa_simulated_cycle1")) : null)
         ) : null;
         if (rawSim) {
           const simData = JSON.parse(rawSim);
           const found = simData.courses?.find((sc: any) => sc.code === c.code || sc.name === c.name);
           if (found) return found;
         }
-        if (
-          (typeof window !== "undefined") && (
-            localStorage.getItem(`sfa_student_promoted_cycle2_${studentDni}`) === "true" ||
+
+        const hasTeacherActa = assignments.some(a =>
+          (a.courseId === c.id || a.courseId === c.code) &&
+          (a.title?.startsWith("[Planilla]") || a.title?.includes("EX_FINAL") || a.title?.includes("PC1")) &&
+          a.submissions?.some(s => (s.studentDni === studentDni || (isMateoDni && s.studentDni === "74859612")) && typeof s.grade === "number")
+        );
+
+        const isAnyPromotionOrSimulationActive = typeof window !== "undefined" && Boolean(
+          hasTeacherActa ||
+          localStorage.getItem(`sfa_student_promoted_${studentDni}`) === "true" ||
+          localStorage.getItem(`sfa_student_promoted_cycle2_${studentDni}`) === "true" ||
+          localStorage.getItem(`sfa_student_cycle_${studentDni}`) === "2" ||
+          localStorage.getItem(`sfa_simulated_cycle1_${studentDni}`) ||
+          (isMateoDni && (
+            localStorage.getItem("sfa_student_promoted_74859612") === "true" ||
+            localStorage.getItem("sfa_student_promoted") === "true" ||
             localStorage.getItem("sfa_student_promoted_cycle2_74859612") === "true" ||
-            localStorage.getItem(`sfa_student_cycle_${studentDni}`) === "2" ||
-            localStorage.getItem("sfa_student_cycle_74859612") === "2"
-          )
-        ) {
+            localStorage.getItem("sfa_student_promoted_cycle2") === "true" ||
+            localStorage.getItem("sfa_student_cycle_74859612") === "2" ||
+            localStorage.getItem("sfa_student_cycle") === "2" ||
+            localStorage.getItem("sfa_simulated_cycle1_74859612") ||
+            localStorage.getItem("sfa_simulated_cycle1")
+          ))
+        );
+
+        if (isAnyPromotionOrSimulationActive) {
           const defaults: Record<string, number> = {
-            "EIND-101": 15.5,
+            "EIND-101": 15.6,
             "EIND-102": 16.5,
             "EIND-103": 17.0,
             "EIND-104": 15.0,
-            "EIND-105": 16.0
+            "EIND-105": 16.0,
+            "CONT-101": 16.4,
+            "CONT-102": 16.5,
+            "CONT-103": 17.0,
+            "CONT-104": 15.0,
+            "CONT-105": 16.0
           };
           if (defaults[c.code]) {
             return { code: c.code, grade: defaults[c.code], isManual: false };
@@ -786,7 +1339,7 @@ export default function AlumnoDashboard({
       id: c.id,
       name: c.name,
       code: c.code,
-      cycle: c.cycle || "Ciclo I",
+      cycle: c.cycle || (c.code?.includes("-20") ? "Ciclo II" : "Ciclo I"),
       classroom: c.classroom || "Aula Virtual",
       credits: c.credits,
       schedule: c.schedule,
@@ -803,7 +1356,26 @@ export default function AlumnoDashboard({
       attendanceCourseIds: finalAttendanceCourseIds,
       evaluations: evaluationsList
     };
-  });
+  }, [assignments, courses, currentProgram, studentDni, studentGroup]);
+
+  const enrichedCourses = useMemo(() => {
+    return studentCourses.map(enrichSingleCourse);
+  }, [studentCourses, enrichSingleCourse]);
+
+  const allAvailableCourses = useMemo(() => {
+    const list = [...(ciclo1Courses.length > 0 ? ciclo1Courses : baseStudentCourses), ...ciclo2Courses];
+    const map = new Map<string, any>();
+    list.forEach((item) => {
+      if (!map.has(item.code)) {
+        map.set(item.code, item);
+      }
+    });
+    return Array.from(map.values());
+  }, [ciclo1Courses, baseStudentCourses, ciclo2Courses]);
+
+  const allEnrichedCourses = useMemo(() => {
+    return allAvailableCourses.map(enrichSingleCourse);
+  }, [allAvailableCourses, enrichSingleCourse]);
 
   const activeCourseObj = useMemo(() => {
     if (!selectedCourseDetail) return null;
@@ -855,7 +1427,7 @@ export default function AlumnoDashboard({
         user={{
           name: `${personalData.name} ${personalData.lastName}`,
           role: currentProgram?.name || "Estudiante",
-          status: enrollment.academicStatus,
+          status: isGraduated ? "EGRESADO" : enrollment.academicStatus,
         }}
         sections={[
           {
@@ -925,6 +1497,18 @@ export default function AlumnoDashboard({
           {
             title: "SERVICIOS",
             items: [
+              {
+                label: "Información Económica",
+                icon: <CreditCard className="w-4 h-4" />,
+                route: "economic_info",
+                active: activeTab === "economic_info"
+              },
+              {
+                label: "Práctica Preprofesional",
+                icon: <Briefcase className="w-4 h-4" />,
+                route: "practicas",
+                active: activeTab === "practicas"
+              },
               {
                 label: "Trámites de Secretaría",
                 icon: <FileText className="w-4 h-4" />,
@@ -1039,7 +1623,7 @@ export default function AlumnoDashboard({
         <main className="flex-1 overflow-y-auto h-full p-4 md:p-8 custom-scrollbar bg-[#F8F9FA] w-full">
           <AnimatePresence mode="wait">
             <motion.div
-              key={activeTab + (selectedCourseDetail ? `-${selectedCourseDetail}-${activeCourseComponentId || "comp"}` : "")}
+              key={activeTab === "classes" ? `${activeTab}-${selectedCourseDetail || "list"}-${activeCourseComponentId || "comp"}` : activeTab}
               initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -15 }}
@@ -1088,7 +1672,7 @@ export default function AlumnoDashboard({
                   attendance={attendance}
                   attendanceLoading={attendanceLoading}
                   attendanceError={attendanceError}
-                  enrichedCourses={enrichedCourses}
+                  enrichedCourses={allEnrichedCourses}
                   currentProgram={currentProgram}
                   selectedCourseDetail={selectedCourseDetail}
                   setSelectedCourseDetail={setSelectedCourseDetail}
@@ -1110,6 +1694,9 @@ export default function AlumnoDashboard({
                   studentDni={studentDni}
                   personalData={personalData}
                   onUpdateAssignments={onUpdateAssignments}
+                  assignmentsLoading={assignmentsLoading}
+                  cycleStatuses={cycleStatuses}
+                  isGraduated={isGraduated}
                 />
               )}
 
@@ -1147,7 +1734,7 @@ export default function AlumnoDashboard({
                   expandedAttendanceCourse={expandedAttendanceCourse}
                   setExpandedAttendanceCourse={setExpandedAttendanceCourse}
                   setActiveTab={setActiveTab}
-                  studentCourses={enrichedCourses}
+                  studentCourses={allEnrichedCourses}
                   studentTasks={studentTasks}
                   mpaPlanningData={mpaPlanningData}
                   studentGroup={studentGroup}
@@ -1160,6 +1747,8 @@ export default function AlumnoDashboard({
                   enrollment={enrollment}
                   currentProgram={currentProgram}
                   courses={courses}
+                  enrichedCourses={allEnrichedCourses}
+                  assignments={assignments}
                   selectedAcademicOption={selectedAcademicOption}
                   setSelectedAcademicOption={setSelectedAcademicOption}
                   selectedSemesterFilter={selectedSemesterFilter}
@@ -1182,13 +1771,42 @@ export default function AlumnoDashboard({
 
               {activeTab === "notas" && (
                 <GradesTab
-                  enrichedCourses={enrichedCourses}
+                  enrichedCourses={allEnrichedCourses}
                   selectedCourseDetail={selectedCourseDetail}
                   setSelectedCourseDetail={setSelectedCourseDetail}
+                  cycleStatuses={cycleStatuses}
+                  studentInfo={{
+                    dni: studentDni,
+                    name: personalData ? `${personalData.name} ${personalData.lastName}` : `Estudiante ${studentDni}`,
+                    career: currentProgram?.name || "Electricidad Industrial"
+                  }}
                 />
               )}
 
-              {activeTab === "secretaria" && <ProceduresTab studentDni={studentDni} period="" />}
+              {activeTab === "economic_info" && (
+                <EconomicInfoTab
+                  studentDni={studentDni}
+                  personalData={personalData}
+                  enrollment={enrollment}
+                  onNavigateToEnrollment={() => setActiveTab("enrollment")}
+                />
+              )}
+
+              {activeTab === "practicas" && (
+                <PracticasPreprofesionalesTab
+                  studentDni={studentDni}
+                  personalData={personalData}
+                  enrollment={enrollment}
+                />
+              )}
+
+              {activeTab === "secretaria" && (
+                <ProceduresTab
+                  studentDni={studentDni}
+                  period={isGraduated ? "Periodo 2029-II (Egresado)" : isPromotedCycle2 ? "Periodo 2027-II" : "Periodo 2027-I"}
+                  isGraduatedFromBackend={isGraduated}
+                />
+              )}
               {activeTab === "guias" && <GuidesLibrary audience="student" />}
               {activeTab === "calendar" && <AcademicCalendarBoard preferredPeriodId={studentGroup?.periodId} />}
             </motion.div>

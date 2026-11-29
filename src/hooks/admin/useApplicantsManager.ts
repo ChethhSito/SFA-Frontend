@@ -1,21 +1,50 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   fetchApplicants,
+  fetchApplicantByDni,
   createApplicant as apiCreateApplicant,
   updateApplicant as apiUpdateApplicant,
   deleteApplicant as apiDeleteApplicant,
   sendTransactionalWelcomeEmail
 } from "../../services/api";
 
+const DOC_KEYS = ["dniFile", "certificadoFile", "partidaFile", "fotoFile"] as const;
+
+/** El listado del backend no trae las imágenes (hasFile / hasPaymentVoucher); indica si faltan por descargar. */
+function needsBinaries(app: any): boolean {
+  return (
+    DOC_KEYS.some((key) => app.docs?.[key]?.hasFile && !app.docs?.[key]?.fileDataUrl) ||
+    Boolean(app.hasPaymentVoucher && !app.paymentVoucherUrl)
+  );
+}
+
+/** Copia al postulante actual las imágenes descargadas del detalle, sin pisar el resto de sus datos. */
+function mergeFullBinaries(current: any, full: any): any {
+  const docs: any = { ...(current.docs || {}) };
+  for (const key of DOC_KEYS) {
+    const cur = current.docs?.[key];
+    const fullDoc = full.docs?.[key];
+    if (cur && fullDoc?.fileDataUrl && !cur.fileDataUrl && cur.fileName === fullDoc.fileName) {
+      docs[key] = { ...cur, fileDataUrl: fullDoc.fileDataUrl };
+    }
+  }
+  return {
+    ...current,
+    docs,
+    paymentVoucherUrl: current.paymentVoucherUrl || full.paymentVoucherUrl,
+  };
+}
+
 export function stripFileDataUrls(applicantsList: any[]): any[] {
   return applicantsList.map((app) => {
-    if (!app.docs) return app;
+    const { paymentVoucherUrl, ...restApp } = app;
+    if (!restApp.docs) return restApp;
     const strippedDocs: any = {};
-    for (const [key, val] of Object.entries(app.docs)) {
+    for (const [key, val] of Object.entries(restApp.docs)) {
       const doc = val as any;
       strippedDocs[key] = { ...doc, fileDataUrl: undefined };
     }
-    return { ...app, docs: strippedDocs };
+    return { ...restApp, docs: strippedDocs };
   });
 }
 
@@ -33,7 +62,8 @@ function preserveExistingDocBinaries(prevApp: any, nextApp: any): any {
         fileDataUrl:
           nextDoc.status === "No Enviado"
             ? undefined
-            : nextDoc.fileDataUrl || prevDoc?.fileDataUrl,
+            : nextDoc.fileDataUrl ||
+              (prevDoc && prevDoc.fileName === nextDoc.fileName ? prevDoc.fileDataUrl : undefined),
       };
     }
   }
@@ -51,21 +81,42 @@ function preserveExistingDocBinaries(prevApp: any, nextApp: any): any {
 function buildDeltaPatchPayload(prevApp: any, nextApp: any): any {
   if (!prevApp) return nextApp;
   const docKeys = ["dniFile", "certificadoFile", "partidaFile", "fotoFile"] as const;
-  const patchDocs: any = nextApp.docs ? { ...nextApp.docs } : undefined;
-  if (patchDocs) {
+  let patchDocs: any = undefined;
+  if (nextApp.docs) {
+    const changedDocs: Record<string, any> = {};
     for (const key of docKeys) {
       const prevDoc = prevApp.docs?.[key];
       const nextDoc = nextApp.docs?.[key];
-      if (nextDoc && prevDoc && nextDoc.fileDataUrl && nextDoc.fileDataUrl === prevDoc.fileDataUrl) {
-        patchDocs[key] = { ...nextDoc };
-        delete patchDocs[key].fileDataUrl;
+      if (!nextDoc) continue;
+      const docChanged =
+        !prevDoc ||
+        prevDoc.status !== nextDoc.status ||
+        prevDoc.fileName !== nextDoc.fileName ||
+        (prevDoc.observations || "") !== (nextDoc.observations || "") ||
+        (nextDoc.fileDataUrl && nextDoc.fileDataUrl !== prevDoc.fileDataUrl);
+      if (docChanged) {
+        const cleaned = { ...nextDoc };
+        delete cleaned.hasFile;
+        if (prevDoc && cleaned.fileDataUrl && cleaned.fileDataUrl === prevDoc.fileDataUrl) {
+          delete cleaned.fileDataUrl;
+        }
+        changedDocs[key] = cleaned;
       }
+    }
+    if (Object.keys(changedDocs).length > 0) {
+      patchDocs = changedDocs;
     }
   }
   const payload: any = {
     ...nextApp,
-    docs: patchDocs,
   };
+  if (patchDocs) {
+    payload.docs = patchDocs;
+  } else {
+    delete payload.docs;
+  }
+  // Marcadores del listado liviano: son solo de lectura, no se guardan en la base de datos
+  delete payload.hasPaymentVoucher;
   if (
     prevApp.paymentVoucherUrl &&
     nextApp.paymentVoucherUrl &&
@@ -124,15 +175,46 @@ export function useApplicantsManager(
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const reloadApplicants = useCallback(() => {
-    setLoading(true);
+  const hydrationRunRef = useRef(0);
+  const lastLocalWriteRef = useRef<number>(0);
+
+  /** Descarga las imágenes en segundo plano (de a 3), sin bloquear la pantalla ni el listado. */
+  const hydrateBinaries = useCallback(async (list: any[]) => {
+    const run = ++hydrationRunRef.current;
+    const targets = list.filter(needsBinaries);
+    for (let i = 0; i < targets.length; i += 3) {
+      const chunk = targets.slice(i, i + 3);
+      const fulls = await Promise.all(chunk.map((app) => fetchApplicantByDni(app.dni).catch(() => null)));
+      if (run !== hydrationRunRef.current) return;
+      setApplicants((prev) => {
+        const next = prev.map((p) => {
+          const idx = chunk.findIndex((c) => c.dni === p.dni);
+          const full = idx >= 0 ? fulls[idx] : null;
+          return full ? mergeFullBinaries(p, full) : p;
+        });
+        applicantsRef.current = next;
+        return next;
+      });
+    }
+  }, []);
+
+  const reloadApplicants = useCallback((silent = false) => {
+    if (silent && Date.now() - lastLocalWriteRef.current < 5000) {
+      return Promise.resolve();
+    }
+    const fetchStartedAt = Date.now();
+    if (!silent) setLoading(true);
     return fetchApplicants()
       .then((apiApps) => {
         if (!apiApps) throw new Error("No se pudo consultar postulantes");
-        setApplicants(apiApps);
-        applicantsRef.current = apiApps;
+        if (silent && lastLocalWriteRef.current >= fetchStartedAt) return;
+        const prevByDni = new Map(applicantsRef.current.map((a) => [a.dni, a]));
+        const merged = apiApps.map((app) => preserveExistingDocBinaries(prevByDni.get(app.dni), app));
+        setApplicants(merged);
+        applicantsRef.current = merged;
+        void hydrateBinaries(merged);
         try {
-          localStorage.setItem("sfa_applicants", JSON.stringify(stripFileDataUrls(apiApps)));
+          localStorage.setItem("sfa_applicants", JSON.stringify(stripFileDataUrls(merged)));
           for (const key of Object.keys(localStorage)) {
             if (key.startsWith("sfa_doc_status_") || key.startsWith("sfa_payment_status_")) {
               localStorage.removeItem(key);
@@ -149,41 +231,58 @@ export function useApplicantsManager(
         console.error("Error fetching REST API applicants:", err);
         setError("Error al cargar postulantes desde el servidor.");
       })
-      .finally(() => setLoading(false));
-  }, []);
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
+  }, [hydrateBinaries]);
 
   useEffect(() => {
-    void reloadApplicants();
+    void reloadApplicants(false);
 
-    // Auto-sync en segundo plano cada 5 segundos
-    const interval = setInterval(() => {
-      fetchApplicants()
-        .then((apiApps) => {
-          if (!apiApps) return;
-          setApplicants((prev) => {
-            const prevByDni = new Map(prev.map((a) => [a.dni, a]));
-            return apiApps.map((app) => preserveExistingDocBinaries(prevByDni.get(app.dni), app));
-          });
-        })
-        .catch(() => {});
+    // Sincronización silenciosa cuando otra pestaña escribe, al volver a enfocar o cada 4s (listado liviano ~2KB)
+    let lastFocusSync = Date.now();
+    const handleSync = (e: StorageEvent) => {
+      if (e.key && e.key.startsWith("sfa_applicants")) {
+        void reloadApplicants(true);
+      }
+    };
+    const handleFocusSync = () => {
+      if (document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (now - lastFocusSync < 1000) return;
+      lastFocusSync = now;
+      void reloadApplicants(true);
+    };
+    const hasRelevantSession = () => {
+      try {
+        return Boolean(
+          localStorage.getItem("sfa_session_admin") ||
+          localStorage.getItem("sfa_session_mge") ||
+          localStorage.getItem("sfa_session_superadmin")
+        );
+      } catch {
+        return false;
+      }
+    };
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState !== "visible" || !hasRelevantSession()) return;
+      void reloadApplicants(true);
     }, 5000);
 
-    // Sincronización instantánea al cambiar de pestaña o cuando otro tab escribe en storage
-    const handleSync = () => {
-      void reloadApplicants();
-    };
-
-    window.addEventListener("focus", handleSync);
     window.addEventListener("storage", handleSync);
+    window.addEventListener("focus", handleFocusSync);
+    document.addEventListener("visibilitychange", handleFocusSync);
 
     return () => {
-      clearInterval(interval);
-      window.removeEventListener("focus", handleSync);
+      window.clearInterval(pollInterval);
       window.removeEventListener("storage", handleSync);
+      window.removeEventListener("focus", handleFocusSync);
+      document.removeEventListener("visibilitychange", handleFocusSync);
     };
   }, [reloadApplicants]);
 
   const handleUpdateApplicantsFromAdmin = async (updatedList: any[]) => {
+    lastLocalWriteRef.current = Date.now();
     const prevByDni = new Map(applicantsRef.current.map((a) => [a.dni, a]));
     const hydratedList = updatedList.map((app) =>
       preserveExistingDocBinaries(prevByDni.get(app.dni), app)
@@ -242,12 +341,13 @@ export function useApplicantsManager(
    * Actualiza el estado de un postulante por DNI.
    */
   const handleUpdateApplicantByDni = async (dni: string, data: any) => {
+    lastLocalWriteRef.current = Date.now();
     const prev = applicantsRef.current.find((a) => a.dni === dni);
     const merged = preserveExistingDocBinaries(prev, { ...(prev || {}), ...data });
-    await apiUpdateApplicant(dni, merged);
     const updatedList = applicantsRef.current.map((a) => (a.dni === dni ? merged : a));
     setApplicants(updatedList);
     applicantsRef.current = updatedList;
+    await apiUpdateApplicant(dni, buildDeltaPatchPayload(prev, merged));
   };
 
   /**

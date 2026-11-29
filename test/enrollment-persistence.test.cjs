@@ -25,6 +25,7 @@ function setup(hookName = 'useStudentEnrollment', firebaseAuth) {
       return states[index];
     },
     useEffect(callback) { effects.push(callback); },
+    useCallback(callback) { return callback; },
   };
   const localStorage = { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) };
   function load(file, dependencies) {

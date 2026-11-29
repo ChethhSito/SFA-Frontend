@@ -28,7 +28,21 @@ async function fetchJson<T>(endpoint: string, options?: RequestInit): Promise<T 
     });
 
     if (!res.ok) {
-      console.warn(`[API] Endpoint ${endpoint} returned status ${res.status}`);
+      let errorMsg = `Endpoint ${endpoint} returned status ${res.status}`;
+      try {
+        const errorData = await res.json();
+        if (errorData?.message) {
+          errorMsg = Array.isArray(errorData.message) ? errorData.message.join(", ") : errorData.message;
+        }
+      } catch {
+        // Ignored if body not JSON
+      }
+      if (res.status !== 404) {
+        console.warn(`[API] ${errorMsg}`);
+      }
+      if (options?.method && options.method !== "GET") {
+        throw new Error(errorMsg);
+      }
       return null;
     }
 
@@ -346,6 +360,10 @@ export async function fetchPayments(): Promise<any[] | null> {
   return fetchJson<any[]>("/payments");
 }
 
+export async function fetchPaymentById(id: string): Promise<any | null> {
+  return fetchJson<any>(`/payments/${encodeURIComponent(id)}`);
+}
+
 export async function createPayment(payment: any): Promise<any | null> {
   return fetchJson<any>("/payments", {
     method: "POST",
@@ -437,6 +455,10 @@ export async function fileToBase64(file: File): Promise<string> {
 
 export function courseFileUrl(kind: 'materials' | 'evidences' | 'assignments', id: string): string {
   return `${API_BASE_URL}/courses/${kind}/${encodeURIComponent(id)}/file`;
+}
+
+export function assignmentSubmissionFileUrl(assignmentId: string, studentDni: string): string {
+  return `${API_BASE_URL}/courses/assignments/${encodeURIComponent(assignmentId)}/submissions/${encodeURIComponent(studentDni)}/file`;
 }
 
 export async function uploadCourseMaterial(material: { courseId: string; title: string; fileName: string; contentBase64: string; mimeType: string }): Promise<any | null> {

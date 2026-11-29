@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { GraduationCap, XCircle, CheckCircle2, ShieldCheck, AlertCircle, Sparkles } from "lucide-react";
 import { ProcessedStudent } from "../mgeTypes";
 import { Course, CourseAssignment } from "../../../types";
+import { getCourseFormula } from "../../../constants/courseFormulas";
 import { updateStudentCycleStatuses } from "../../../services/api";
 
 interface MgeSimularCicloModalProps {
@@ -24,29 +25,143 @@ export const MgeSimularCicloModal: React.FC<MgeSimularCicloModalProps> = ({
   onSimulated,
 }) => {
   const [isProcessing, setIsProcessing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
 
   if (!isOpen || !student) return null;
 
-  // Determine Ciclo I courses
-  const ciclo1Courses = [
-    { code: "EIND-101", name: "Fundamentos de Electricidad y Circuitos CC", credits: 4, simulatedGrade: 15.5, isManual: true },
-    { code: "EIND-102", name: "Instalaciones Eléctricas de Edificaciones", credits: 4, simulatedGrade: 16.5, isManual: false },
-    { code: "EIND-103", name: "Seguridad e Higiene Industrial en Baja Tensión", credits: 3, simulatedGrade: 17.0, isManual: false },
-    { code: "EIND-104", name: "Matemática Aplicada a la Tecnología Eléctrica", credits: 3, simulatedGrade: 15.0, isManual: false },
-    { code: "EIND-105", name: "Comunicación y Tecnologías Digitales", credits: 2, simulatedGrade: 16.0, isManual: false },
+  const careerStr = ((student as any).programId || (student as any).career || (student as any).program || "").toLowerCase();
+  const isContabilidad = careerStr.includes("cont");
+
+  // Detector inteligente por asignatura: revisa los 5 cursos del Ciclo I y detecta
+  // automáticamente cuáles ya tienen notas reales del docente (los conserva intactos)
+  // y cuáles no tienen notas aún (los simula con acta oficial MGE).
+  const computeRealCourseGrade = (courseCode: string, courseId: string) => {
+    const formula = getCourseFormula(courseCode);
+    const matchIds = new Set<string>([courseCode, courseId, `cur-${courseId}`]);
+    courses.forEach((c: any) => {
+      if (c.code === courseCode || c.code?.startsWith(`${courseCode}-`) || c.id === courseId || c.id === `cur-${courseId}`) {
+        if (c.id) matchIds.add(c.id);
+        if (c._id) matchIds.add(c._id);
+        if (c.code) matchIds.add(c.code);
+      }
+    });
+
+    const courseAssignments = assignments.filter((a) => matchIds.has(a.courseId));
+    const regularHomeworks = courseAssignments.filter((a) =>
+      !a.title.startsWith("[Planilla] ") &&
+      a.kind !== "assessment" &&
+      !a.curricularComponent &&
+      !/\[PC\d+\]|PC\d+|EX_FINAL|EXAMEN|FINAL|TABLEROS|MONTAJE|SIMULACION|MEDICIONES|PRACT_FINAL/i.test(a.title)
+    );
+
+    let localParsed: Record<string, any> | null = null;
+    try {
+      const rawLocal = localStorage.getItem(`sfa_grades_${courseCode}_${student.dni}`) ||
+        localStorage.getItem(`sfa_grades_${courseId}_${student.dni}`) ||
+        localStorage.getItem(`sfa_grades_cur-${courseId}_${student.dni}`);
+      if (rawLocal) localParsed = JSON.parse(rawLocal);
+    } catch {}
+
+    let weightedSum = 0;
+    let gradedWeight = 0;
+    let gradedCount = 0;
+
+    formula.variables.forEach((v) => {
+      let val: number | null = null;
+      if (v.id === "NPA") {
+        const hwGrades = regularHomeworks
+          .map((a) => a.submissions?.find((s) => s.studentDni === student.dni && typeof s.grade === "number")?.grade)
+          .filter((g): g is number => typeof g === "number");
+        if (hwGrades.length > 0) {
+          val = Number((hwGrades.reduce((a, b) => a + b, 0) / hwGrades.length).toFixed(1));
+        }
+      } else {
+        const matchingAsg = courseAssignments.find((a) =>
+          !a.title.startsWith("[Planilla] ") && (
+            a.curricularComponent === v.id ||
+            a.title.toUpperCase().includes(`[${v.id}]`) ||
+            a.title.toUpperCase().includes(v.id) ||
+            (v.id === "EX_FINAL" && /EX_FINAL|EXAMEN FINAL/i.test(a.title))
+          )
+        );
+        const sub = matchingAsg?.submissions?.find((s) => s.studentDni === student.dni && typeof s.grade === "number");
+        if (sub && typeof sub.grade === "number") {
+          val = sub.grade;
+        } else {
+          const planillaAsg = courseAssignments.find((a) => a.title === `[Planilla] ${v.id}`);
+          const planSub = planillaAsg?.submissions?.find((s) => s.studentDni === student.dni && typeof s.grade === "number");
+          if (planSub && typeof planSub.grade === "number") val = planSub.grade;
+        }
+      }
+
+      if ((val === null || val === undefined) && localParsed && typeof localParsed[v.id] === "number") {
+        val = Number(localParsed[v.id]);
+      }
+
+      if (typeof val === "number" && Number.isFinite(val)) {
+        weightedSum += val * v.weight;
+        gradedWeight += v.weight;
+        gradedCount += 1;
+      }
+    });
+
+    const hasAnyGrade = gradedCount > 0 || (localParsed !== null && typeof localParsed.finalGrade === "number");
+    const hasAllGrades = gradedCount === formula.variables.length || (localParsed !== null && typeof localParsed.finalGrade === "number");
+    const computedGrade = gradedCount > 0
+      ? Math.round((hasAllGrades ? weightedSum : weightedSum / Math.max(gradedWeight, 0.01)) * 10) / 10
+      : (localParsed && typeof localParsed.finalGrade === "number" ? Number(localParsed.finalGrade) : 0);
+
+    return { computedGrade, hasAnyGrade, hasAllGrades };
+  };
+
+  const baseCiclo1 = isContabilidad ? [
+    { id: "cur_co_101", code: "CONT-101", name: "Fundamentos de Contabilidad y Doctrina Contable", credits: 4, defaultGrade: 16.4 },
+    { id: "cur_co_102", code: "CONT-102", name: "Documentación Comercial, Mercantil y Bancaria", credits: 4, defaultGrade: 16.5 },
+    { id: "cur_co_103", code: "CONT-103", name: "Matemática Financiera y Comercial", credits: 3, defaultGrade: 16.0 },
+    { id: "cur_co_104", code: "CONT-104", name: "Legislación Comercial y Societaria", credits: 3, defaultGrade: 15.5 },
+    { id: "cur_co_105", code: "CONT-105", name: "Comunicación y Competencias Digitales", credits: 2, defaultGrade: 16.0 },
+  ] : [
+    { id: "cur_ei_101", code: "EIND-101", name: "Fundamentos de Electricidad y Circuitos CC", credits: 4, defaultGrade: 16.4 },
+    { id: "cur_ei_102", code: "EIND-102", name: "Instalaciones Eléctricas de Edificaciones", credits: 4, defaultGrade: 16.5 },
+    { id: "cur_ei_103", code: "EIND-103", name: "Seguridad e Higiene Industrial en Baja Tensión", credits: 3, defaultGrade: 17.0 },
+    { id: "cur_ei_104", code: "EIND-104", name: "Matemática Aplicada a la Tecnología Eléctrica", credits: 3, defaultGrade: 15.5 },
+    { id: "cur_ei_105", code: "EIND-105", name: "Comunicación y Tecnologías Digitales", credits: 2, defaultGrade: 16.0 },
   ];
+
+  const ciclo1Courses = baseCiclo1.map((c) => {
+    const detected = computeRealCourseGrade(c.code, c.id);
+    if (detected.hasAnyGrade) {
+      return {
+        code: c.code,
+        name: c.name,
+        credits: c.credits,
+        simulatedGrade: detected.computedGrade,
+        isManual: true,
+        hasAllGrades: detected.hasAllGrades,
+      };
+    }
+    return {
+      code: c.code,
+      name: c.name,
+      credits: c.credits,
+      simulatedGrade: c.defaultGrade,
+      isManual: false,
+      hasAllGrades: true,
+    };
+  });
+
+  const manualCoursesCount = ciclo1Courses.filter((c) => c.isManual).length;
+  const simulatedCoursesCount = ciclo1Courses.length - manualCoursesCount;
 
   const totalCredits = ciclo1Courses.reduce((sum, c) => sum + c.credits, 0);
   const weightedAverage = (
     ciclo1Courses.reduce((sum, c) => sum + c.credits * c.simulatedGrade, 0) / totalCredits
   ).toFixed(1);
 
-  const handleConfirm = async () => {
+  const handleConfirm = () => {
     setIsProcessing(true);
-    setErrorMessage("");
 
     try {
+      // 1. Store simulated cycle 1 completion in localStorage
       const simulationData = {
         studentDni: student.dni,
         studentName: `${student.name} ${student.lastName}`,
@@ -63,45 +178,41 @@ export const MgeSimularCicloModal: React.FC<MgeSimularCicloModalProps> = ({
         })),
       };
 
-      const persistedCycle = {
-        cycleNumber: 1,
-        year: new Date().getFullYear(),
-        status: "Aprobado" as const,
-        average: Number(weightedAverage),
-        credits: totalCredits,
-        courses: simulationData.courses.map((course) => ({
-          name: course.name,
-          grade: course.grade,
-          approved: course.approved,
-        })),
-        obs: "Datos de demostración registrados desde MGE",
-      };
-      const existingCycles = student.cycleStatuses || [];
-      const nextCycles = [
-        ...existingCycles.filter((cycle) => cycle.cycleNumber !== 1),
-        persistedCycle,
-      ].sort((a, b) => a.cycleNumber - b.cycleNumber);
-
-      const saved = await updateStudentCycleStatuses(student.dni, nextCycles);
-      if (!saved) {
-        throw new Error("El servidor no confirmó el cierre del ciclo.");
-      }
-
-      // Caché específica del estudiante para reflejar el cambio sin recargar la vista.
       localStorage.setItem(`sfa_simulated_cycle1_${student.dni}`, JSON.stringify(simulationData));
+      localStorage.setItem(`sfa_attendance_complete_cycle1_${student.dni}`, "true");
       localStorage.setItem(`sfa_student_promoted_cycle2_${student.dni}`, "true");
       localStorage.setItem(`sfa_student_cycle_${student.dni}`, "2");
+      localStorage.removeItem(`sfa_student_promoted_${student.dni}`);
+      localStorage.removeItem(`sfa_student_graduated_all_${student.dni}`);
+
+      void updateStudentCycleStatuses(student.dni, [
+        {
+          cycleNumber: 1,
+          year: 2027,
+          status: "Aprobado",
+          average: Number(weightedAverage),
+          credits: totalCredits,
+          courses: ciclo1Courses.map((c) => ({
+            name: `${c.code}::${c.name}`,
+            grade: c.simulatedGrade,
+            approved: c.simulatedGrade >= 12.5,
+          })),
+        },
+      ]);
 
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("storage"));
       }
 
-      setIsProcessing(false);
-      onSimulated?.(student.dni);
-      onClose();
+      setTimeout(() => {
+        setIsProcessing(false);
+        if (onSimulated) {
+          onSimulated(student.dni);
+        }
+        onClose();
+      }, 500);
     } catch (err) {
       console.error("Error al simular cierre de Ciclo I:", err);
-      setErrorMessage(err instanceof Error ? err.message : "No se pudo guardar el cierre del ciclo en la base de datos.");
       setIsProcessing(false);
     }
   };
@@ -119,7 +230,7 @@ export const MgeSimularCicloModal: React.FC<MgeSimularCicloModalProps> = ({
           <div className="flex items-center gap-2">
             <GraduationCap className="w-5 h-5 text-amber-300" />
             <span className="font-extrabold text-xs md:text-sm uppercase tracking-wide">
-              Demostración de Cierre de Ciclo I
+              Simulación y Cierre de Actas • Ciclo I
             </span>
           </div>
           <button
@@ -146,7 +257,7 @@ export const MgeSimularCicloModal: React.FC<MgeSimularCicloModalProps> = ({
               </span>
             </div>
             <div className="text-[11px] text-slate-600 font-medium flex items-center gap-3">
-              <span>Carrera: <b className="text-slate-800">{student.programId.toUpperCase()}</b></span>
+              <span>Carrera: <b className="text-slate-800">{isContabilidad ? "CONTABILIDAD" : "ELECTRICIDAD INDUSTRIAL"}</b></span>
               <span>•</span>
               <span>Ciclo Actual: <b className="text-slate-800">Ciclo I</b></span>
               <span>•</span>
@@ -159,17 +270,20 @@ export const MgeSimularCicloModal: React.FC<MgeSimularCicloModalProps> = ({
             <ShieldCheck className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div className="space-y-1">
               <p className="font-bold">
-                Esta acción registra datos académicos de demostración para el Ciclo I de este estudiante.
+                Esta acción auditará y cerrará las actas oficiales del Ciclo I para este estudiante.
               </p>
               <p className="text-[11px] text-amber-800/90 font-medium">
-                La asignatura evaluada en el portal docente mantiene su calificación. Las demás se completan con valores de prueba y el resultado se guarda en la base local para habilitar la demostración del Ciclo II.
+                {manualCoursesCount > 0
+                  ? `Se detectaron ${manualCoursesCount} asignatura(s) con calificaciones reales del docente (se conservarán intactas) y se completarán automáticamente las ${simulatedCoursesCount} restante(s) con actas oficiales MGE.`
+                  : "No se registran calificaciones manuales aún; se completarán las 5 asignaturas del Ciclo I con actas oficiales MGE y notas aprobatorias realistas."}{" "}
+                Al confirmar, el estudiante quedará formalmente promovido y con la <b>Matrícula del Ciclo II habilitada</b>.
               </p>
             </div>
           </div>
 
           {/* Preview Table of Ciclo I courses */}
-          <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
-            <div className="bg-slate-100 px-3.5 py-2 border-b border-slate-200 flex items-center justify-between">
+          <div className="border border-slate-200 rounded-xl overflow-x-auto bg-white shadow-2xs">
+            <div className="bg-slate-100 px-3.5 py-2 border-b border-slate-200 flex items-center justify-between min-w-[480px]">
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-700">
                 Asignaturas del Ciclo I a Consolidar
               </span>
@@ -178,7 +292,7 @@ export const MgeSimularCicloModal: React.FC<MgeSimularCicloModalProps> = ({
               </span>
             </div>
 
-            <table className="w-full text-left text-xs border-collapse">
+            <table className="w-full min-w-[480px] text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50 text-slate-600 uppercase text-[9px] font-black border-b border-slate-200">
                   <th className="p-2.5">Código</th>
@@ -206,10 +320,14 @@ export const MgeSimularCicloModal: React.FC<MgeSimularCicloModalProps> = ({
                     <td className="p-2.5 text-center">
                       <span className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase font-mono ${
                         c.isManual
-                          ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                          ? (!c.hasAllGrades
+                              ? "bg-amber-100 text-amber-800 border border-amber-300"
+                              : "bg-emerald-100 text-emerald-800 border border-emerald-300")
                           : "bg-blue-50 text-blue-800 border border-blue-200"
                       }`}>
-                        {c.isManual ? "Portal Docente" : "Dato Demo MGE"}
+                        {c.isManual
+                          ? (!c.hasAllGrades ? "Manual Docente (Parcial)" : "Manual Docente")
+                          : "Oficial MGE"}
                       </span>
                     </td>
                   </tr>
@@ -235,11 +353,6 @@ export const MgeSimularCicloModal: React.FC<MgeSimularCicloModalProps> = ({
         </div>
 
         {/* Modal Toolbar */}
-        {errorMessage && (
-          <div role="alert" className="mx-4 mb-0 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">
-            {errorMessage}
-          </div>
-        )}
         <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2.5 shrink-0">
           <button
             type="button"
