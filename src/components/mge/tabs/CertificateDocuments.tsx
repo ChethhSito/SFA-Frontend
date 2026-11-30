@@ -30,6 +30,9 @@ interface CertificateDocumentsProps {
   program?: string;
   record?: Graduation;
   extra?: GraduationSummaryExtra;
+  serviceRequestId?: string;
+  onRegistered?: () => void;
+  alreadyDelivered?: boolean;
 }
 
 export default function CertificateDocuments({
@@ -39,6 +42,9 @@ export default function CertificateDocuments({
   program = "Electricidad Industrial",
   record,
   extra,
+  serviceRequestId,
+  onRegistered,
+  alreadyDelivered = false,
 }: CertificateDocumentsProps) {
   const [items, setItems] = useState<IssuedCertificate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -137,10 +143,11 @@ export default function CertificateDocuments({
 
     // Sincronizar automáticamente la emisión con la solicitud del portal del estudiante
     try {
-      const requests = await fetchServiceRequests(dni);
+      const requests = serviceRequestId ? [] : await fetchServiceRequests(dni);
       const targetReq = requests.find((r) => r.conceptCode === 'CER01' || r.conceptCode === 'TIT01') || requests[0];
-      if (targetReq?.id) {
-        await deliverServiceRequestResult(targetReq.id, file);
+      const targetId = serviceRequestId || targetReq?.id;
+      if (targetId && !alreadyDelivered) {
+        await deliverServiceRequestResult(targetId, file);
       }
     } catch (syncErr) {
       console.warn("Could not auto-deliver result to service request:", syncErr);
@@ -150,6 +157,7 @@ export default function CertificateDocuments({
       window.dispatchEvent(new CustomEvent("sfa_service_requests_changed"));
       window.dispatchEvent(new Event("storage"));
     }
+    onRegistered?.();
   };
 
   const download = async (item: IssuedCertificate) => {
@@ -220,6 +228,15 @@ export default function CertificateDocuments({
         </p>
       ) : (
         <>
+          {!current && (
+            alreadyDelivered ? (
+              <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 p-3 rounded-xl font-medium">
+                Este PDF fue entregado antes de incorporar la custodia digital. Regístrelo una sola vez para
+                añadir su número institucional y huella SHA-256; no se volverá a enviar al alumno.
+              </p>
+            ) : null
+          )}
+
           {!current && (
             <fieldset
               disabled={busy || !ready}

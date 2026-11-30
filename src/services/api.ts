@@ -200,11 +200,32 @@ export async function fetchCourses(): Promise<Course[] | null> {
   ]);
   if (!classroomCourses && !catalogCourses) return null;
   const catalogByCode = new Map((catalogCourses || []).map((course) => [course.code, course]));
-  const byCode = new Map((classroomCourses || []).map((course) => [course.code, {
-    ...course, careerId: course.careerId || catalogByCode.get(course.code)?.careerId,
-  }]));
+  const byCode = new Map((classroomCourses || []).map((course) => {
+    const catalogCourse = catalogByCode.get(course.code);
+    const canonicalId = catalogCourse?.id || course.id || course._id || course.code;
+    const displayId = course.id || course._id || canonicalId;
+    const legacyIds = [course.id, course._id, course.code].filter(Boolean);
+    return [course.code, {
+      ...course,
+      ...catalogCourse,
+      id: displayId,
+      careerId: catalogCourse?.careerId || course.careerId,
+      attendanceCourseIds: [...new Set([canonicalId, ...legacyIds])],
+      resourceCourseIds: [...new Set([canonicalId, course.code])],
+      isGradesClosed: catalogCourse?.isGradesClosed ?? course.isGradesClosed,
+      closedByTeacherDni: catalogCourse?.closedByTeacherDni ?? course.closedByTeacherDni,
+      closedAt: catalogCourse?.closedAt ?? course.closedAt,
+    }];
+  }));
   for (const course of catalogCourses || []) {
-    if (!byCode.has(course.code)) byCode.set(course.code, course);
+    if (!byCode.has(course.code)) {
+      byCode.set(course.code, {
+        ...course,
+        id: course.id || course._id || course.code,
+        attendanceCourseIds: [course.id || course._id || course.code, course.code].filter(Boolean),
+        resourceCourseIds: [course.id || course._id || course.code, course.code].filter(Boolean),
+      });
+    }
   }
   return [...byCode.values()].map((item) => ({ ...item, id: item.id || item._id || item.code })) as Course[];
 }
@@ -393,6 +414,22 @@ export async function fetchStudents(): Promise<any[] | null> {
   return fetchJson<any[]>("/students");
 }
 
+export interface PagedStudentsResponse<T = any> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+}
+
+export function fetchPagedStudents(params: Record<string, string | number | boolean | undefined>): Promise<PagedStudentsResponse | null> {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  });
+  return fetchJson<PagedStudentsResponse>(`/students/paged?${query.toString()}`);
+}
+
 export async function fetchStudentByDni(dni: string): Promise<any | null> {
   return fetchJson<any>(`/students/${dni}`);
 }
@@ -545,10 +582,23 @@ export async function saveClassroomsApi(classrooms: any[]): Promise<any | null> 
 }
 
 export async function closeCourseGradesApi(courseCode: string, teacherDni: string): Promise<any | null> {
-  return fetchJson<any>(`/courses/${courseCode}/close-grades`, {
+  const staffToken = localStorage.getItem("sfa_staff_token");
+  if (!staffToken) throw new Error("STAFF_SESSION_REQUIRED");
+  const response = await fetch(`${API_BASE_URL}/courses/${encodeURIComponent(courseCode)}/close-grades`, {
     method: "POST",
-    body: JSON.stringify({ teacherDni })
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${staffToken}`,
+    },
+    body: JSON.stringify({ teacherDni }),
   });
+  if (response.status === 401) throw new Error("STAFF_SESSION_EXPIRED");
+  if (response.status === 403) throw new Error("TEACHER_NOT_ASSIGNED");
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error?.message || `No se pudo cerrar el acta (HTTP ${response.status}).`);
+  }
+  return response.json();
 }
 
 /* ==========================================================================

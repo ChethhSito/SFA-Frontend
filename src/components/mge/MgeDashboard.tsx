@@ -206,6 +206,9 @@ export default function MgeDashboard({
           shift: enrollment?.shift || "",
           paymentStatus: enrollment?.paymentStatus || "Sin registro",
           cycleStatuses: student.cycleStatuses || [],
+          groupId: enrollment?.groupId,
+          courseGroupAssignments: enrollment?.courseGroupAssignments || [],
+          registeredCourses: enrollment?.registeredCourses || [],
         };
       });
   }, [studentsList, enrollments, applicants, internalPeriodId, admissionPeriods]);
@@ -661,7 +664,7 @@ export default function MgeDashboard({
             title: "INTELIGENCIA Y REPORTES",
             items: [
               {
-                label: "7. Constancias y Certificados",
+                label: "7. Revisión para Certificación",
                 icon: <Award className="w-4 h-4" />,
                 route: "constancias",
                 active: activeSubTab === "constancias"
@@ -713,7 +716,7 @@ export default function MgeDashboard({
                 {activeSubTab === "notas" && "4. Registro y Calificación de Notas"}
                 {activeSubTab === "asistencias" && "5. Control de Asistencias Diarias"}
                 {activeSubTab === "historial" && "6. Historial Académico y Récord de Notas"}
-                {activeSubTab === "constancias" && "7. Expedición de Constancias y Certificados"}
+                {activeSubTab === "constancias" && "7. Evaluación de Requisitos para Certificación"}
                 {activeSubTab === "reportes" && "8. Reportes Estadísticos Consolidados"}
                 {activeSubTab === "riesgo_ia" && "9. Riesgo Académico IA • Detección Temprana y Deserción"}
               </h1>

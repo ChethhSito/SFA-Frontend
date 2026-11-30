@@ -17,6 +17,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../..
 import PageHeader from "../../ui/PageHeader";
 import PageTransition from "../../ui/PageTransition";
 import { AdminAdmissionPinModal } from "../modals/AdminAdmissionPinModal";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface PostulantesTabProps {
   applicants: Applicant[];
@@ -98,6 +99,7 @@ export const PostulantesTab: React.FC<PostulantesTabProps> = ({
 
     return true;
   });
+  const pagination = usePagination<Applicant>(filteredList, 10, `${selectedPeriodId}|${searchQuery}|${postulantesCareerFilter}|${postulantesClassroomFilter}`, "sfa_admin_applicants_page_size");
 
   const admittedCount = readyPostulantes.filter((a) => a.admitted === "ADMITIDO" || a.admitted === true).length;
   const notAdmittedCount = readyPostulantes.filter((a) => a.admitted === "NO ADMITIDO").length;
@@ -328,14 +330,14 @@ export const PostulantesTab: React.FC<PostulantesTabProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-slate-700 bg-white">
-                    {filteredList.map((app, idx) => {
+                    {pagination.items.map((app) => {
                       const isAdmitted = app.admitted === "ADMITIDO" || app.admitted === true;
                       const isNotAdmitted = app.admitted === "NO ADMITIDO";
                       const initial1 = (app.name || "P").charAt(0).toUpperCase();
                       const initial2 = (app.lastName || "R").charAt(0).toUpperCase();
 
                       return (
-                        <tr key={app.dni || idx} className="hover:bg-slate-50/70 transition-colors">
+                        <tr key={app.dni} className="hover:bg-slate-50/70 transition-colors">
                           <td className="p-3.5">
                             <div className="flex items-center gap-3">
                               <div className="w-8 h-8 rounded-full bg-slate-100 text-[#9F062A] font-extrabold flex items-center justify-center border border-slate-200 select-none shrink-0 shadow-3xs">
@@ -458,6 +460,7 @@ export const PostulantesTab: React.FC<PostulantesTabProps> = ({
                     })}
                   </tbody>
                 </table>
+                <Pagination total={filteredList.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="postulantes" />
               </div>
             )}
           </CardContent>

@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { CreditCard, CheckCircle2, AlertTriangle, Clock, Eye, FileText, ShieldCheck } from "lucide-react";
 import { Enrollment, Applicant, StudentPersonalData } from "../../../types";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../ui/Card";
 import PageHeader from "../../ui/PageHeader";
 import PageTransition from "../../ui/PageTransition";
 import { fetchEnrollmentByDni } from "../../../services/api";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface CajaRegularTabProps {
   enrollments: Enrollment[];
@@ -21,6 +22,36 @@ export const CajaRegularTab: React.FC<CajaRegularTabProps> = ({
   selectedPeriodId,
   triggerAdminPreview,
 }) => {
+  const [search, setSearch] = useState("");
+  const filteredEnrollments = useMemo(() => {
+    const admittedApplicants = applicants.filter((app) => app.admitted === "ADMITIDO" || app.admitted === true);
+    const combined: Enrollment[] = [...enrollments];
+    admittedApplicants.forEach((app) => {
+      if (!combined.some((enrollment) => enrollment.studentDni === app.dni)) {
+        combined.push({
+          studentDni: app.dni,
+          programId: app.programId,
+          academicStatus: "ADMITIDO",
+          paymentStatus: "No Pagado",
+          docs: {
+            dniFile: { status: "No Enviado" }, certificadoFile: { status: "No Enviado" },
+            partidaFile: { status: "No Enviado" }, fotoFile: { status: "No Enviado" }
+          }
+        });
+      }
+    });
+    const term = search.trim().toLowerCase();
+    return combined.filter((enrollment) => {
+      const applicant = applicants.find((row) => row.dni === enrollment.studentDni);
+      const student = studentsList[enrollment.studentDni];
+      const matchesPeriod = !selectedPeriodId || selectedPeriodId === "all" || applicant?.periodId === selectedPeriodId;
+      const isEligible = enrollment.academicStatus === "ADMITIDO" || enrollment.academicStatus === "MATRICULADO" || applicant?.admitted === "ADMITIDO" || applicant?.admitted === true;
+      const matchesSearch = !term || `${enrollment.studentDni} ${student?.name || applicant?.name || ""} ${student?.lastName || applicant?.lastName || ""} ${enrollment.paymentOperation || ""}`.toLowerCase().includes(term);
+      return matchesPeriod && (Boolean(enrollment.paymentOperation) || isEligible) && matchesSearch;
+    });
+  }, [applicants, enrollments, search, selectedPeriodId, studentsList]);
+  const pagination = usePagination<Enrollment>(filteredEnrollments, 10, `${selectedPeriodId}|${search}`, "sfa_admin_regular_payments_page_size");
+
   return (
     <PageTransition id="caja_regular" className="space-y-6">
       <PageHeader
@@ -33,6 +64,8 @@ export const CajaRegularTab: React.FC<CajaRegularTabProps> = ({
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
         <p><strong>Vista de consulta MAMC:</strong> MAF valida u observa el pago MAT01. MAMC solo formaliza la matrícula cuando el estado recibido es Validado.</p>
       </div>
+
+      <input aria-label="Buscar pago de matrícula" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por DNI, nombre u operación..." className="w-full md:max-w-md rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold" />
 
       {/* Students matricula regular semester paid vouchers lists */}
       <Card>
@@ -59,50 +92,13 @@ export const CajaRegularTab: React.FC<CajaRegularTabProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700 bg-white">
-                {(() => {
-                  const admittedApplicants = applicants.filter((a) => a.admitted === "ADMITIDO" || a.admitted === true);
-                  const combinedEnrollments: Enrollment[] = [...enrollments];
-                  admittedApplicants.forEach((a) => {
-                    if (!combinedEnrollments.some((e) => e.studentDni === a.dni)) {
-                      combinedEnrollments.push({
-                        studentDni: a.dni,
-                        programId: a.programId,
-                        academicStatus: "ADMITIDO" as const,
-                        paymentStatus: "No Pagado" as const,
-                        docs: {
-                          dniFile: { status: "No Enviado" as const },
-                          certificadoFile: { status: "No Enviado" as const },
-                          partidaFile: { status: "No Enviado" as const },
-                          fotoFile: { status: "No Enviado" as const }
-                        }
-                      });
-                    }
-                  });
-
-                  const filteredEnrollments = combinedEnrollments.filter((enr) => {
-                    const app = applicants.find((a) => a.dni === enr.studentDni);
-                    const matchesPeriod =
-                      !selectedPeriodId ||
-                      selectedPeriodId === "all" ||
-                      app?.periodId === selectedPeriodId;
-                    const isAdmittedOrEnrolled =
-                      enr.academicStatus === "ADMITIDO" ||
-                      enr.academicStatus === "MATRICULADO" ||
-                      (app && (app.admitted === "ADMITIDO" || app.admitted === true));
-                    return matchesPeriod && (!!enr.paymentOperation || isAdmittedOrEnrolled);
-                  });
-
-                  if (filteredEnrollments.length === 0) {
-                    return (
+                {filteredEnrollments.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="p-8 text-center text-slate-400 font-bold italic">
                           No hay ingresantes ni estudiantes registrados en este periodo para validación de matrícula.
                         </td>
                       </tr>
-                    );
-                  }
-
-                  return filteredEnrollments.map((enr, idx) => {
+                    ) : pagination.items.map((enr) => {
                     const student = studentsList[enr.studentDni];
                     const fallbackApplicant = applicants.find((a) => a.dni === enr.studentDni);
                     const displayName = (
@@ -133,7 +129,7 @@ export const CajaRegularTab: React.FC<CajaRegularTabProps> = ({
                     );
 
                     return (
-                      <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
+                      <tr key={enr.studentDni} className="hover:bg-slate-50/50 transition-colors">
                         <td className="p-4 font-black text-slate-900">{displayName}</td>
                         <td className="p-4 font-mono text-slate-600 font-bold">{enr.studentDni}</td>
                         <td className="p-4 text-left">
@@ -258,10 +254,10 @@ export const CajaRegularTab: React.FC<CajaRegularTabProps> = ({
                         </td>
                       </tr>
                     );
-                  });
-                })()}
+                  })}
               </tbody>
             </table>
+            <Pagination total={filteredEnrollments.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="pagos" />
           </div>
         </CardContent>
       </Card>

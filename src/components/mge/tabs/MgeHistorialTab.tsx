@@ -20,6 +20,7 @@ import { MgeSimularCicloModal } from "../modals/MgeSimularCicloModal";
 import { MgeSimularCiclo2Modal } from "../modals/MgeSimularCiclo2Modal";
 import { MgeAcreditarPlanCompletoModal } from "../modals/MgeAcreditarPlanCompletoModal";
 import { updateStudentCycleStatuses } from "../../../services/api";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface Props {
   processedStudents: ProcessedStudent[];
@@ -148,6 +149,12 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
   const [showEgresadoModal, setShowEgresadoModal] = useState(false);
   const [cycleFilter, setCycleFilter] = useState<number | "ALL">("ALL");
   const [cycle1SimState, setCycle1SimState] = useState(0);
+  const [studentSearch, setStudentSearch] = useState("");
+  const filteredStudentDirectory = useMemo(() => {
+    const term = studentSearch.trim().toLowerCase();
+    return processedStudents.filter((row) => !term || `${row.dni} ${row.name} ${row.lastName}`.toLowerCase().includes(term));
+  }, [processedStudents, studentSearch]);
+  const studentPagination = usePagination<ProcessedStudent>(filteredStudentDirectory, 10, studentSearch, "sfa_mge_history_students_page_size");
 
   const student = processedStudents.find((row) => row.dni === selectedHistoryDni);
 
@@ -607,7 +614,8 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
               </p>
             </div>
           </div>
-          <div className="w-full sm:w-80">
+          <div className="w-full sm:w-[30rem] space-y-2">
+            <input aria-label="Buscar estudiante para historial" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Buscar por DNI o nombre..." className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs font-semibold bg-white" />
             <label htmlFor="history-student-select" className="sr-only">Seleccionar estudiante</label>
             <select
               id="history-student-select"
@@ -616,12 +624,18 @@ export default function MgeHistorialTab({ processedStudents, courses, assignment
               className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-800 bg-slate-50 hover:bg-white focus:bg-white focus:border-[#800521] focus:ring-1 focus:ring-[#800521] focus:outline-none transition-all cursor-pointer shadow-2xs"
             >
               <option value="">Seleccione un estudiante del padrón...</option>
-              {processedStudents.map((row) => (
+              {student && !studentPagination.items.some((row) => row.dni === student.dni) ? (
+                <option value={student.dni}>{student.lastName}, {student.name} · DNI: {student.dni}</option>
+              ) : null}
+              {studentPagination.items.map((row) => (
                 <option key={row.dni} value={row.dni}>
                   {row.lastName}, {row.name} · DNI: {row.dni} {row.active === false ? " (Baja)" : ""}
                 </option>
               ))}
             </select>
+            <div className="overflow-hidden rounded-xl border border-slate-200">
+              <Pagination total={filteredStudentDirectory.length} page={studentPagination.page} pageSize={studentPagination.pageSize} pageCount={studentPagination.pageCount} onPageChange={studentPagination.setPage} onPageSizeChange={studentPagination.setPageSize} label="estudiantes" />
+            </div>
           </div>
         </div>
       </section>

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   CreditCard,
   AlertTriangle,
@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { Enrollment } from "../../../types";
 import { ProcessedStudent } from "../mgeTypes";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface Props {
   processedStudents: ProcessedStudent[];
@@ -23,6 +24,16 @@ export default function MgePagosTab({
   enrollments,
 }: Props) {
   const [auditingStudent, setAuditingStudent] = useState<ProcessedStudent | null>(null);
+  const [search, setSearch] = useState("");
+  const [paymentFilter, setPaymentFilter] = useState("all");
+  const filteredStudents = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return processedStudents.filter((student) =>
+      (!term || `${student.dni} ${student.name} ${student.lastName}`.toLowerCase().includes(term)) &&
+      (paymentFilter === "all" || student.paymentStatus === paymentFilter || (paymentFilter === "Pendiente" && !["Validado", "Observado"].includes(student.paymentStatus || "")))
+    );
+  }, [paymentFilter, processedStudents, search]);
+  const pagination = usePagination<ProcessedStudent>(filteredStudents, 10, `${search}|${paymentFilter}`, "sfa_mge_payments_page_size");
 
   const activeEnrollmentForAudit = auditingStudent
     ? enrollments.find((e) => e.studentDni === auditingStudent.dni)
@@ -70,6 +81,13 @@ export default function MgePagosTab({
         </div>
       </div>
 
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-2 gap-3 shadow-2xs">
+        <input aria-label="Buscar pago por estudiante" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por DNI o nombre..." className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold" />
+        <select aria-label="Filtrar estado de pago" value={paymentFilter} onChange={(event) => setPaymentFilter(event.target.value)} className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white">
+          <option value="all">Todos los estados</option><option value="Validado">Validados</option><option value="Pendiente">Pendientes</option><option value="Observado">Observados</option>
+        </select>
+      </div>
+
       {/* Tabla Oficial de Comprobantes y Operaciones */}
       <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-3xs">
         <div className="bg-slate-900 text-white px-5 py-3 flex justify-between items-center border-b-2 border-amber-500">
@@ -96,7 +114,7 @@ export default function MgePagosTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {processedStudents.map((st) => {
+              {filteredStudents.length === 0 ? <tr><td colSpan={5} className="px-5 py-10 text-center text-xs font-bold text-slate-400">No hay pagos que coincidan con los filtros.</td></tr> : pagination.items.map((st) => {
                 const enrollment = enrollments.find((item) => item.studentDni === st.dni);
                 const operation = enrollment?.paymentOperation?.trim();
                 const validated = st.paymentStatus === "Validado";
@@ -197,6 +215,7 @@ export default function MgePagosTab({
             </tbody>
           </table>
         </div>
+        <Pagination total={filteredStudents.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="pagos" />
       </div>
 
       {/* Modal de consulta del comprobante y el estado recibido desde MAF */}

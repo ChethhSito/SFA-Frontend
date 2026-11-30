@@ -163,6 +163,7 @@ test('new academic catalog courses appear beside legacy courses without duplicat
   assert.equal(courses.length, 2);
   assert.equal(courses.find((course) => course.code === 'OLD').id, 'legacy-old');
   assert.equal(courses.find((course) => course.code === 'OLD').careerId, 'career-1');
+  assert.equal(courses.find((course) => course.code === 'OLD').resourceCourseIds.join(','), 'catalog-old,OLD');
   assert.equal(courses.find((course) => course.code === 'NEW').id, 'catalog-new');
 });
 

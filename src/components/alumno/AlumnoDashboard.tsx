@@ -25,7 +25,7 @@ import GuidesLibrary from "../shared/GuidesLibrary";
 import AcademicCalendarBoard from "../shared/AcademicCalendarBoard";
 import { fetchMpaCollections } from "../../services/mpaApi";
 import { getCourseFormula } from "../../constants/courseFormulas";
-import { selectStudentCourseIds, selectStudentProgrammingTasks } from "../../utils/studentCoursePlanning";
+import { buildStudentResourceCourseIds, selectStudentCourseIds, selectStudentProgrammingTasks } from "../../utils/studentCoursePlanning";
 
 interface AlumnoDashboardProps {
   studentDni: string;
@@ -811,6 +811,15 @@ export default function AlumnoDashboard({
         ...relatedDbCourses.map((rc: any) => (rc as any)._id),
         ...relatedDbCourses.map((rc: any) => rc.code)
       ].filter(Boolean)));
+      // Classroom resources use the active MPA course identity. Legacy course
+      // aliases are kept only for attendance compatibility and must not merge
+      // old materials, tasks or evaluations into the current classroom.
+      const dynamicResourceIds = buildStudentResourceCourseIds(
+        courseId,
+        courseCode,
+        courseObj?.id,
+        courseObj?.code,
+      );
 
       return {
         id: `cur-${courseId}`,
@@ -829,7 +838,8 @@ export default function AlumnoDashboard({
         studentCount: studentGroup?.capacity || 30,
         description: `Unidad didáctica curricular matriculada. Plan de estudios de la carrera técnica de ${enrollment.programId === "electronica" ? "Electricidad Industrial" : "Contabilidad"}.`,
         formula: `NF = ${getCourseFormula(courseCode).expression}`,
-        attendanceCourseIds: dynamicAttendanceIds
+        attendanceCourseIds: dynamicAttendanceIds,
+        resourceCourseIds: dynamicResourceIds,
       };
     });
   }, [studentTasks, mpaPlanningData, enrollment, studentGroup, courses]);

@@ -4,6 +4,7 @@ import { fetchAttritionRiskReport, referStudentToTutoring } from "../../../servi
 import Toast, { ToastNotice } from "../../ui/Toast";
 import TutoringNotifications from "./TutoringNotifications";
 import AcademicAlerts from "./AcademicAlerts";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface StudentRiskItem {
   studentDni: string;
@@ -85,6 +86,7 @@ export default function MgeRiesgoIaTab() {
     (career === "all" || student.career === career) &&
     (risk === "all" || student.riskLevel === risk)
   ), [report, search, career, risk]);
+  const pagination = usePagination<StudentRiskItem>(students, 10, `${search}|${career}|${risk}`, "sfa_mge_risk_page_size");
 
   const confirmReferral = async () => {
     if (!selected || submitting) return;
@@ -250,7 +252,7 @@ export default function MgeRiesgoIaTab() {
                       </td>
                     </tr>
                   ) : (
-                    students.map((st) => (
+                    pagination.items.map((st) => (
                       <tr key={st.studentDni} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3.5 px-4">
                           <p className="font-bold text-xs text-slate-900">{st.studentName}</p>
@@ -305,6 +307,7 @@ export default function MgeRiesgoIaTab() {
                 </tbody>
               </table>
             </div>
+            <Pagination total={students.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="estudiantes" />
           </div>
         </>
       ) : null}

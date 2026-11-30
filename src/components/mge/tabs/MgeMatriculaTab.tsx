@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   GraduationCap,
   FileText,
@@ -20,6 +20,7 @@ import Badge from "../../ui/Badge";
 import { ProgramId } from "../../../types";
 import { ProcessedStudent } from "../mgeTypes";
 import { generateMatriculaPdf, MatriculaPdfData } from "../../../utils/matriculaPdf";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface Props {
   processedStudents: ProcessedStudent[];
@@ -51,6 +52,22 @@ export default function MgeMatriculaTab({
   const [reasignarShift, setReasignarShift] = useState<"Mañana" | "Tarde" | "Noche">("Mañana");
 
   const [generatingPdfDni, setGeneratingPdfDni] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [shiftFilter, setShiftFilter] = useState("all");
+
+  const filteredStudents = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return processedStudents.filter((student) => {
+      const matchesSearch = !term || `${student.dni} ${student.name} ${student.lastName}`.toLowerCase().includes(term);
+      const matchesStatus = statusFilter === "all" ||
+        (statusFilter === "active" && student.active !== false && student.academicStatus === "MATRICULADO") ||
+        (statusFilter === "pending" && student.active !== false && student.academicStatus !== "MATRICULADO") ||
+        (statusFilter === "inactive" && student.active === false);
+      return matchesSearch && matchesStatus && (shiftFilter === "all" || student.shift === shiftFilter);
+    });
+  }, [processedStudents, search, shiftFilter, statusFilter]);
+  const pagination = usePagination<ProcessedStudent>(filteredStudents, 10, `${search}|${statusFilter}|${shiftFilter}`, "sfa_mge_enrollment_page_size");
 
   // Estadísticas rápidas de matrícula
   const totalMatriculados = processedStudents.filter((s) => s.academicStatus === "MATRICULADO" && s.active !== false).length;
@@ -197,6 +214,16 @@ export default function MgeMatriculaTab({
         </div>
       </div>
 
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 grid grid-cols-1 md:grid-cols-3 gap-3 shadow-2xs">
+        <input aria-label="Buscar estudiante en matrícula" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por DNI o nombre..." className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold" />
+        <select aria-label="Filtrar condición de matrícula" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white">
+          <option value="all">Todas las condiciones</option><option value="active">Matriculados activos</option><option value="pending">Pendientes de matrícula</option><option value="inactive">Dados de baja</option>
+        </select>
+        <select aria-label="Filtrar turno" value={shiftFilter} onChange={(event) => setShiftFilter(event.target.value)} className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white">
+          <option value="all">Todos los turnos</option><option value="Mañana">Mañana</option><option value="Tarde">Tarde</option><option value="Noche">Noche</option>
+        </select>
+      </div>
+
       {/* Tabla Oficial de Estudiantes y Matrículas */}
       <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-3xs">
         <div className="bg-slate-900 text-white px-5 py-3 flex justify-between items-center border-b-2 border-amber-500">
@@ -207,7 +234,7 @@ export default function MgeMatriculaTab({
             </span>
           </div>
           <span className="text-[10px] text-slate-300 font-bold font-mono">
-            Total en Registro: {processedStudents.length}
+            Resultados: {filteredStudents.length} de {processedStudents.length}
           </span>
         </div>
 
@@ -223,14 +250,14 @@ export default function MgeMatriculaTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {processedStudents.length === 0 ? (
+              {filteredStudents.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-5 py-12 text-center text-slate-400 font-bold uppercase tracking-wider">
                     No hay estudiantes registrados en el padrón de matrículas.
                   </td>
                 </tr>
               ) : (
-                processedStudents.map((st) => {
+                pagination.items.map((st) => {
                   const programObj = ACADEMIC_PROGRAMS.find((p) => p.id === st.programId);
                   const isMatriculado = st.academicStatus === "MATRICULADO" && st.active !== false;
                   const isAdmitido = st.academicStatus !== "MATRICULADO" && st.active !== false;
@@ -369,6 +396,7 @@ export default function MgeMatriculaTab({
             </tbody>
           </table>
         </div>
+        <Pagination total={filteredStudents.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="matrículas" />
       </div>
 
       {/* MODAL 1: ANULACIÓN FORMAL DE MATRÍCULA */}

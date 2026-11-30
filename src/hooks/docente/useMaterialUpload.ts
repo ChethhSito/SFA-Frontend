@@ -10,50 +10,14 @@ import {
 } from "../../services/api";
 
 export function useMaterialUpload() {
-  const [materials, setMaterials] = useState<any[]>(() => {
-    const saved = localStorage.getItem("sfa_materials");
-    if (saved) {
-      try { return JSON.parse(saved); } catch (e) { console.error(e); }
-    }
-    return [];
-  });
-
-  const [assignments, setAssignments] = useState<any[]>(() => {
-    try {
-      const saved = localStorage.getItem("sfa_assignments");
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  // Materials and assignments must reflect the backend, not an old browser copy.
+  const [materials, setMaterials] = useState<any[]>([]);
+  const [assignments, setAssignments] = useState<any[]>([]);
   const [assignmentsLoading, setAssignmentsLoading] = useState(true);
   const [assignmentsError, setAssignmentsError] = useState<string | null>(null);
   const syncingAssignments = useRef(false);
 
   const [evaluations] = useState<any[]>([]);
-
-  const safeCacheAssignments = (list: any[]) => {
-    try {
-      const lightweight = (list || []).map(({ contentBase64, ...rest }) => ({
-        ...rest,
-        submissions: Array.isArray(rest.submissions)
-          ? rest.submissions.map(({ fileBase64, ...subRest }: any) => subRest)
-          : rest.submissions
-      }));
-      localStorage.setItem("sfa_assignments", JSON.stringify(lightweight));
-    } catch (err) {
-      console.warn("No se pudo guardar la caché de evaluaciones", err);
-    }
-  };
-
-  const safeCacheMaterials = (list: any[]) => {
-    try {
-      const lightweight = (list || []).map(({ contentBase64, ...rest }) => rest);
-      localStorage.setItem("sfa_materials", JSON.stringify(lightweight));
-    } catch (err) {
-      console.warn("No se pudo guardar la caché de materiales", err);
-    }
-  };
 
   const lastAssignmentWriteRef = useRef<number>(0);
 
@@ -65,7 +29,6 @@ export function useMaterialUpload() {
       if (Array.isArray(apiAsgs)) {
         setAssignments(apiAsgs);
         setAssignmentsError(null);
-        safeCacheAssignments(apiAsgs);
       }
     } catch (err) {
       console.warn("Error refreshing assignments:", err);
@@ -73,11 +36,16 @@ export function useMaterialUpload() {
   };
 
   useEffect(() => {
+    // Remove the legacy cache so deleted demo records cannot reappear while the API loads.
+    try {
+      localStorage.removeItem("sfa_materials");
+      localStorage.removeItem("sfa_assignments");
+    } catch {}
+
     fetchCourseMaterials()
       .then((apiMats) => {
         if (Array.isArray(apiMats)) {
           setMaterials(apiMats);
-          safeCacheMaterials(apiMats);
         }
       })
       .catch((err) => console.warn("Error fetching materials API:", err));
@@ -88,7 +56,6 @@ export function useMaterialUpload() {
         if (apiAsgs && Array.isArray(apiAsgs)) {
           setAssignments(apiAsgs);
           setAssignmentsError(null);
-          safeCacheAssignments(apiAsgs);
         }
       })
       .catch((err) => { console.warn("Error fetching assignments API:", err); setAssignmentsError("No se pudieron cargar las evaluaciones y calificaciones. Recargue para reintentar."); })
@@ -164,14 +131,12 @@ export function useMaterialUpload() {
       if (!response) return false;
       const next = [...materials, { ...response, id: response._id || response.id }];
       setMaterials(next);
-      safeCacheMaterials(next);
       return true;
     }
     if (removed) {
       if (!await deleteCourseMaterial(removed.id)) return false;
       const next = materials.filter((item) => item.id !== removed.id);
       setMaterials(next);
-      safeCacheMaterials(next);
       return true;
     }
     return true;
@@ -184,7 +149,6 @@ export function useMaterialUpload() {
     let confirmed = [...assignments];
     const keep = (list: any[]) => {
       setAssignments(list);
-      safeCacheAssignments(list);
     };
     try {
       // 1. Process deletions

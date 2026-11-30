@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { Search, Plus, Edit2, Trash2, CircleDot } from "lucide-react";
 import { useAcademicCatalog } from "../../../context/AcademicCatalogContext";
 import Button from "../../ui/Button";
 import { ProcessedStudent } from "../mgeTypes";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface Props {
   filteredStudents: ProcessedStudent[];
@@ -22,6 +23,19 @@ export default function MgeEstudiantesTab({
   onDeleteStudent,
 }: Props) {
   const { programs: ACADEMIC_PROGRAMS } = useAcademicCatalog();
+  const [programFilter, setProgramFilter] = useState("all");
+  const [shiftFilter, setShiftFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const viewStudents = useMemo(() => filteredStudents.filter((student) => {
+    const matchesProgram = programFilter === "all" || student.programId === programFilter;
+    const matchesShift = shiftFilter === "all" || student.shift === shiftFilter;
+    const matchesStatus = statusFilter === "all" ||
+      (statusFilter === "active" && student.active !== false && student.academicStatus === "MATRICULADO") ||
+      (statusFilter === "pending" && student.active !== false && student.academicStatus !== "MATRICULADO") ||
+      (statusFilter === "inactive" && student.active === false);
+    return matchesProgram && matchesShift && matchesStatus;
+  }), [filteredStudents, programFilter, shiftFilter, statusFilter]);
+  const pagination = usePagination<ProcessedStudent>(viewStudents, 10, `${searchQuery}|${programFilter}|${shiftFilter}|${statusFilter}`, "sfa_mge_students_page_size");
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -43,6 +57,18 @@ export default function MgeEstudiantesTab({
         </Button>
       </div>
 
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 rounded-xl border border-slate-200 bg-white p-3">
+        <select aria-label="Filtrar estudiantes por programa" value={programFilter} onChange={(event) => setProgramFilter(event.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold">
+          <option value="all">Todos los programas</option>{ACADEMIC_PROGRAMS.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
+        </select>
+        <select aria-label="Filtrar estudiantes por turno" value={shiftFilter} onChange={(event) => setShiftFilter(event.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold">
+          <option value="all">Todos los turnos</option><option value="Mañana">Mañana</option><option value="Tarde">Tarde</option><option value="Noche">Noche</option>
+        </select>
+        <select aria-label="Filtrar estudiantes por estado" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold">
+          <option value="all">Todos los estados</option><option value="active">Matriculados activos</option><option value="pending">Pendientes</option><option value="inactive">Dados de baja</option>
+        </select>
+      </div>
+
       <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -57,14 +83,14 @@ export default function MgeEstudiantesTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredStudents.length === 0 ? (
+              {viewStudents.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-12 text-center text-slate-400 font-bold uppercase tracking-wide">
                     No se encontraron registros de estudiantes con ese criterio.
                   </td>
                 </tr>
               ) : (
-                filteredStudents.map((st) => (
+                pagination.items.map((st) => (
                   <tr key={st.dni} className="hover:bg-slate-50/50 transition-all">
                     <td className="px-4 py-3.5">
                       <div className="font-extrabold text-slate-900">{st.lastName}, {st.name}</div>
@@ -124,6 +150,15 @@ export default function MgeEstudiantesTab({
             </tbody>
           </table>
         </div>
+        <Pagination
+          total={viewStudents.length}
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          pageCount={pagination.pageCount}
+          onPageChange={pagination.setPage}
+          onPageSizeChange={pagination.setPageSize}
+          label="estudiantes"
+        />
       </div>
     </div>
   );

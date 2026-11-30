@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import { CreditCard, CheckCircle2, AlertTriangle, Clock, Eye, FileText, ShieldCheck } from "lucide-react";
 import { Applicant, StudentPersonalData } from "../../../types";
 import { useAcademicCatalog } from "../../../context/AcademicCatalogContext";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../ui/Card";
 import PageHeader from "../../ui/PageHeader";
 import PageTransition from "../../ui/PageTransition";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface CajaAdmisionTabProps {
   applicants: Applicant[];
@@ -20,14 +21,17 @@ export const CajaAdmisionTab: React.FC<CajaAdmisionTabProps> = ({
   triggerAdminPreview,
 }) => {
   const { programs: ACADEMIC_PROGRAMS } = useAcademicCatalog();
+  const [search, setSearch] = useState("");
 
-  const filteredApplicants = applicants.filter((app) => {
+  const filteredApplicants = useMemo(() => applicants.filter((app) => {
     const matchesPeriod =
       !selectedPeriodId ||
       selectedPeriodId === "all" ||
       app.periodId === selectedPeriodId;
-    return matchesPeriod;
-  });
+    const term = search.trim().toLowerCase();
+    return matchesPeriod && (!term || `${app.dni} ${app.name} ${app.lastName} ${app.applicantCode || ""}`.toLowerCase().includes(term));
+  }), [applicants, search, selectedPeriodId]);
+  const pagination = usePagination<Applicant>(filteredApplicants, 10, `${selectedPeriodId}|${search}`, "sfa_admin_admission_payments_page_size");
 
   return (
     <PageTransition id="caja_admision" className="space-y-6">
@@ -41,6 +45,8 @@ export const CajaAdmisionTab: React.FC<CajaAdmisionTabProps> = ({
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-sky-700" />
         <p><strong>Vista de consulta MAMC:</strong> el postulante registra su operación y MAF la valida u observa mediante conciliación bancaria. MAMC no modifica el estado financiero.</p>
       </div>
+
+      <input aria-label="Buscar pago de admisión" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por DNI, nombre o código..." className="w-full md:max-w-md rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold" />
 
       {/* Applicant Admission paid vouchers list */}
       <Card className="overflow-hidden border border-slate-200/90 shadow-sm mt-4">
@@ -76,7 +82,7 @@ export const CajaAdmisionTab: React.FC<CajaAdmisionTabProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  filteredApplicants.map((app, idx) => {
+                  pagination.items.map((app) => {
                     const student = studentsList[app.dni];
                     const fullName = (
                       `${app.name || student?.name || ""} ${app.lastName || student?.lastName || ""}`.trim() ||
@@ -87,7 +93,7 @@ export const CajaAdmisionTab: React.FC<CajaAdmisionTabProps> = ({
                     const initial2 = (app.lastName || student?.lastName || "R").charAt(0).toUpperCase();
 
                     return (
-                      <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
+                      <tr key={app.dni} className="hover:bg-slate-50/70 transition-colors">
                         <td className="p-3.5">
                           <div className="flex items-center gap-3">
                             <div className="w-8 h-8 rounded-full bg-slate-100 text-[#9F062A] font-extrabold flex items-center justify-center border border-slate-200 select-none shrink-0 shadow-3xs">
@@ -225,6 +231,7 @@ export const CajaAdmisionTab: React.FC<CajaAdmisionTabProps> = ({
                 )}
               </tbody>
             </table>
+            <Pagination total={filteredApplicants.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="pagos" />
           </div>
         </CardContent>
       </Card>

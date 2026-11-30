@@ -142,6 +142,8 @@ export interface Enrollment {
 
 export interface Course {
   id: string;
+  attendanceCourseIds?: string[];
+  resourceCourseIds?: string[];
   name: string;
   code: string;
   credits: number;

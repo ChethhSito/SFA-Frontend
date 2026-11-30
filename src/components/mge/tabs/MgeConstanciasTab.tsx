@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import {
   FileText,
   CheckCircle2,
   AlertTriangle,
   ShieldCheck,
-  Download,
   Eye,
   Building2,
   Clock,
@@ -25,12 +24,11 @@ import { useAcademicCatalog } from "../../../context/AcademicCatalogContext";
 import { Graduation, StudentPersonalData } from "../../../types";
 import { ProcessedStudent } from "../mgeTypes";
 import { graduationSummaryPdf } from "../../../utils/graduationSummaryPdf";
-import { generateOfficialCertificatePdf } from "../../../utils/officialCertificatePdf";
 import { fetchPayments, updatePayment } from "../../../services/api";
 import { academicToday } from "../../../utils/attendance";
-import CertificateDocuments from "./CertificateDocuments";
 import { ACCREDITED_CURRICULUM_ELECTRICIDAD, ACCREDITED_CURRICULUM_CONTABILIDAD } from "./MgeHistorialTab";
-import { fetchServiceRequests, fetchServiceRequestVoucher, updateServiceRequestPayment } from "../../../services/serviceRequests";
+import { fetchServiceRequests, fetchServiceRequestVoucher } from "../../../services/serviceRequests";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 const requirements = {
   solicitud: "Solicitud Única de Trámite (FUT)",
@@ -401,38 +399,11 @@ function Application({
     onSaveDocs(
       record.studentDni,
       { ...docs, practicasPre: true },
-      obs + "\n• Prácticas Preprofesionales (EFSRT) acreditadas y convalidadas con valor de 24 créditos formativos según Resolución de Secretaría Académica."
+      obs + "\n• Prácticas Preprofesionales (EFSRT) verificadas por MGE y acreditadas con valor de 24 créditos formativos."
     );
 
     setShowValidationSuccess(true);
     setTimeout(() => setShowValidationSuccess(false), 5000);
-  };
-
-  const downloadCertificate = async () => {
-    if (downloading) return;
-    setDownloading(true);
-    setDownloadError("");
-    const name = student
-      ? `${student.name} ${student.lastName}`
-      : record.studentDni === "74859612"
-        ? "Mateo Sebastián Quispe Rojas"
-        : `Estudiante (${record.studentDni})`;
-    try {
-      const pdf = await generateOfficialCertificatePdf({
-        studentName: name,
-        studentDni: record.studentDni,
-        program,
-        certificateNumber: `CERT-2026-${record.studentDni.slice(-4)}-SFA`,
-        issueDate: academicToday(),
-        issuerName: "Mg. Carlos Mendoza Quispe — Secretaría Académica",
-      });
-      pdf.save(`Certificado_Oficial_${record.studentDni}_${academicToday()}.pdf`);
-    } catch (err) {
-      console.error(err);
-      setDownloadError("No se pudo generar el Certificado Oficial de Estudios. Intente nuevamente.");
-    } finally {
-      setDownloading(false);
-    }
   };
 
   const downloadSummary = async () => {
@@ -713,7 +684,7 @@ function Application({
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
               <legend className="font-extrabold text-xs text-slate-800 uppercase tracking-wider flex items-center gap-2">
                 <FileCheck2 className="w-4 h-4 text-[#800521]" />
-                Requisitos Institucionales Evaluados por Secretaría Académica
+                Requisitos verificados por MGE y MAF
               </legend>
               <span className="text-[11px] font-bold text-slate-500 font-mono">
                 {Object.values(docs).filter(Boolean).length} de 4 requisitos acreditados
@@ -884,24 +855,13 @@ function Application({
                   : "bg-slate-50/70 border-slate-200"
                 }`}>
                 <div className="flex items-start justify-between gap-3 flex-wrap sm:flex-nowrap">
-                  <label className={`flex items-start gap-3 select-none flex-1 min-w-0 ${hasFeePaid || docs.pagoDerecho ? "cursor-pointer" : "cursor-not-allowed opacity-75"}`}>
+                  <div className={`flex items-start gap-3 select-none flex-1 min-w-0 ${hasFeePaid || docs.pagoDerecho ? "" : "opacity-75"}`}>
                     <input
                       type="checkbox"
-                      disabled={!hasFeePaid && !docs.pagoDerecho}
+                      disabled
                       checked={docs.pagoDerecho === true}
-                      onChange={(e) => {
-                        const val = e.target.checked;
-                        const nextDocs = { ...docs, pagoDerecho: val };
-                        setDocs(nextDocs);
-                        if (typeof window !== "undefined") {
-                          localStorage.setItem(`sfa_fee_validated_${record.studentDni}`, String(val));
-                        }
-                        if (futId) {
-                          void updateServiceRequestPayment(futId, { status: val ? "Validado" : "En Proceso" }).catch(() => { });
-                        }
-                        onSaveDocs(record.studentDni, nextDocs, obs);
-                      }}
-                      className="mt-0.5 w-4 h-4 rounded text-[#800521] focus:ring-[#800521] border-slate-300 cursor-pointer disabled:cursor-not-allowed"
+                      readOnly
+                      className="mt-0.5 w-4 h-4 rounded text-[#800521] focus:ring-[#800521] border-slate-300 cursor-not-allowed"
                     />
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-slate-900">4. Pago de Tasa de Certificación (Banco de la Nación)</p>
@@ -917,49 +877,27 @@ function Application({
                           : "text-amber-700 bg-amber-50 border-amber-200"
                         }`}>
                         {docs.pagoDerecho
-                          ? "Conforme • Tasa S/ 50.00 Conciliada en Caja"
+                          ? "Confirmado por MAF • Solo lectura"
                           : hasFeePaid
-                            ? "En Revisión • Pendiente de Validar"
+                            ? "Enviado a MAF • Pendiente de conciliación"
                             : "Pendiente de Pago en Tesorería / Banco"}
                       </span>
                     </div>
-                  </label>
+                  </div>
                   <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                     {hasFeePaid ? (
                       <button
                         type="button"
                         onClick={() => setPreviewVoucherOpen(true)}
-                        className={`${docs.pagoDerecho
-                          ? "bg-slate-100 hover:bg-slate-200 text-slate-800"
-                          : "bg-blue-600 hover:bg-blue-700 text-white shadow-2xs"
-                          } text-[10.5px] font-bold px-2.5 py-1 rounded-lg transition-all cursor-pointer inline-flex items-center gap-1`}
+                        className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-[10.5px] font-bold px-2.5 py-1 rounded-lg transition-all cursor-pointer inline-flex items-center gap-1"
                       >
-                        <Eye className={`w-3.5 h-3.5 ${docs.pagoDerecho ? "text-slate-600" : "text-white"}`} />
-                        <span>{docs.pagoDerecho ? "Ver Voucher" : "Ver y Validar"}</span>
+                        <Eye className="w-3.5 h-3.5 text-slate-600" />
+                        <span>Ver Voucher</span>
                       </button>
                     ) : (
                       <span className="text-[10px] font-mono text-slate-400 bg-slate-100 px-2 py-1 rounded-lg select-none">
                         Sin Voucher
                       </span>
-                    )}
-                    {!docs.pagoDerecho && hasFeePaid && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextDocs = { ...docs, pagoDerecho: true };
-                          setDocs(nextDocs);
-                          if (typeof window !== "undefined") {
-                            localStorage.setItem(`sfa_fee_validated_${record.studentDni}`, "true");
-                          }
-                          if (futId) {
-                            void updateServiceRequestPayment(futId, { status: "Validado" }).catch(() => { });
-                          }
-                          onSaveDocs(record.studentDni, nextDocs, obs);
-                        }}
-                        className="bg-emerald-700 hover:bg-emerald-800 text-white text-[10.5px] font-bold px-2.5 py-1 rounded-lg transition-all cursor-pointer shadow-xs"
-                      >
-                        Acreditar Pago
-                      </button>
                     )}
                   </div>
                 </div>
@@ -1021,27 +959,10 @@ function Application({
                   </div>
                 </div>
 
-                <div className="bg-white px-5 py-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
-                  {!docs.pagoDerecho && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextDocs = { ...docs, pagoDerecho: true };
-                        setDocs(nextDocs);
-                        if (typeof window !== "undefined") {
-                          localStorage.setItem(`sfa_fee_validated_${record.studentDni}`, "true");
-                        }
-                        if (futId) {
-                          void updateServiceRequestPayment(futId, { status: "Validado" }).catch(() => { });
-                        }
-                        onSaveDocs(record.studentDni, nextDocs, obs);
-                        setPreviewVoucherOpen(false);
-                      }}
-                      className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs uppercase px-4 py-2 rounded-xl transition-all cursor-pointer shadow-xs"
-                    >
-                      Validar y Conciliar Pago
-                    </button>
-                  )}
+                <div className="bg-white px-5 py-3 border-t border-slate-200 flex items-center justify-between gap-2.5">
+                  <span className="text-[10px] font-bold uppercase text-slate-500">
+                    Estado consultado desde MAF. MGE no modifica pagos.
+                  </span>
                   <button
                     type="button"
                     onClick={() => setPreviewVoucherOpen(false)}
@@ -1266,10 +1187,10 @@ function Application({
             </div>
           )}
 
-          {/* Observaciones de Secretaría Académica */}
+          {/* Observaciones de Coordinación MGE */}
           <div>
             <label className="block text-xs font-black uppercase tracking-wider text-slate-700 mb-1.5 flex items-center justify-between">
-              <span>Observaciones y Dictamen de Secretaría Académica</span>
+              <span>Observaciones y Dictamen de Coordinación MGE</span>
               <span className="text-[10px] text-slate-400 font-mono font-normal">Máx. 2000 caracteres</span>
             </label>
             <textarea
@@ -1288,12 +1209,6 @@ function Application({
               type="button"
               disabled={!dirty}
               onClick={() => {
-                if (typeof window !== "undefined") {
-                  localStorage.setItem(`sfa_fee_validated_${record.studentDni}`, String(Boolean(docs.pagoDerecho)));
-                }
-                if (futId) {
-                  void updateServiceRequestPayment(futId, { status: docs.pagoDerecho ? "Validado" : "En Proceso" }).catch(() => { });
-                }
                 onSaveDocs(record.studentDni, docs, obs);
               }}
               className="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs uppercase tracking-wider rounded-xl px-4 py-2.5 disabled:opacity-40 transition-all cursor-pointer shadow-xs inline-flex items-center gap-2"
@@ -1334,16 +1249,6 @@ function Application({
                 <span>Resumen / Dictamen</span>
               </button>
 
-              <button
-                type="button"
-                disabled={downloading}
-                onClick={() => { void downloadCertificate(); }}
-                className="bg-[#800521] hover:bg-[#66041a] text-white font-bold text-xs uppercase tracking-wider rounded-xl px-4 py-2.5 disabled:opacity-40 transition-all cursor-pointer shadow-xs inline-flex items-center gap-2"
-                title="Descargar Certificado Oficial de Estudios (MINEDU) a 2 páginas con récord académico y firmas"
-              >
-                <Download className="w-4 h-4" />
-                {downloading ? "Generando Certificado..." : "Descargar Certificado Oficial de Estudios"}
-              </button>
             </div>
           </div>
 
@@ -1359,21 +1264,12 @@ function Application({
             </p>
           )}
 
-          {/* Emisión y Custodia Digital del Certificado Oficial */}
-          <div className="pt-2">
-            <CertificateDocuments
-              dni={record.studentDni}
-              ready={!dirty && (record.status === "Apto" || record.status === "Certificado Emitido" || allRequirementsChecked)}
-              studentName={student ? `${student.name} ${student.lastName}` : (record.studentDni === "74859612" ? "Mateo Sebastián Quispe Rojas" : `Estudiante DNI ${record.studentDni}`)}
-              program={program}
-              record={record}
-              extra={{
-                efsrtData,
-                feeOpNumber,
-                feeAmount,
-                futId,
-              }}
-            />
+          <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-900">
+            <strong className="block uppercase tracking-wider">Siguiente etapa: Secretaría Académica</strong>
+            <span>
+              Cuando el expediente quede Apto, Secretaría registrará el número, firmante y PDF definitivo,
+              custodiará su huella SHA-256 y entregará el documento al estudiante.
+            </span>
           </div>
         </div>
       )}
@@ -1394,8 +1290,25 @@ export default function MgeConstanciasTab({
 
   const isWaitingForStudents = graduations.length > 0 && processedStudents.length === 0;
   const displayRecords = graduations;
+  const filteredRecords = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return [...displayRecords]
+      .sort((a, b) => {
+        const aPending = a.status !== "Apto" && a.status !== "Certificado Emitido" ? 0 : 1;
+        const bPending = b.status !== "Apto" && b.status !== "Certificado Emitido" ? 0 : 1;
+        return aPending - bPending;
+      })
+      .filter((record) => {
+        if (statusFilter === "PENDING" && (record.status === "Apto" || record.status === "Certificado Emitido")) return false;
+        if (statusFilter === "APPROVED" && record.status !== "Apto" && record.status !== "Certificado Emitido") return false;
+        if (!query) return true;
+        const student = processedStudents.find((row) => row.dni === record.studentDni);
+        return `${student?.lastName || ""} ${student?.name || ""} ${record.studentDni}`.toLowerCase().includes(query);
+      });
+  }, [displayRecords, processedStudents, searchQuery, statusFilter]);
+  const pagination = usePagination<Graduation>(filteredRecords, 5, `${searchQuery}|${statusFilter}`, "sfa_mge_certificates_page_size");
 
-  // Métricas del Módulo de Secretaría
+  // Métricas de evaluación académica de MGE
   const totalExpedientes = displayRecords.length;
   const validadosEfsrt = displayRecords.filter(
     (r) =>
@@ -1413,13 +1326,13 @@ export default function MgeConstanciasTab({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
           <div>
             <span className="text-[10px] uppercase font-mono font-extrabold tracking-wider bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md">
-              Mesa de Secretaría Académica • IESTP San Francisco de Asís
+              Coordinación MGE • IESTP San Francisco de Asís
             </span>
             <h2 className="text-xl font-extrabold text-slate-900 mt-2">
-              Expedición de Constancias, Certificados y Acreditación EFSRT
+              Evaluación Académica para Certificación
             </h2>
             <p className="text-xs text-slate-600 mt-1 max-w-3xl leading-relaxed">
-              Módulo de auditoría y convalidación de expedientes de egreso. Valide las 480 horas de Prácticas Preprofesionales (EFSRT) para otorgar los 24 créditos complementarios requeridos para la emisión del Certificado de Estudios Oficial y la Carpeta de Titulación.
+              Revise el historial, la condición de egreso y las prácticas EFSRT. El pago se consulta desde MAF y la emisión del PDF definitivo corresponde a Secretaría Académica.
             </p>
           </div>
 
@@ -1433,7 +1346,7 @@ export default function MgeConstanciasTab({
               <span className="text-xl font-black text-emerald-700 font-mono">{validadosEfsrt}</span>
             </div>
             <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-center">
-              <span className="text-[10px] font-mono font-bold uppercase text-amber-800 block">Aptos / Emitidos</span>
+              <span className="text-[10px] font-mono font-bold uppercase text-amber-800 block">Aptos para Secretaría</span>
               <span className="text-xl font-black text-amber-700 font-mono">{aptosEmision}</span>
             </div>
           </div>
@@ -1476,8 +1389,8 @@ export default function MgeConstanciasTab({
               4
             </div>
             <div>
-              <strong className="block text-emerald-900 font-bold">Emisión Oficial (120 cr.)</strong>
-              <span className="text-emerald-700 text-[11px]">Generar certificado con QR institucional</span>
+              <strong className="block text-emerald-900 font-bold">Derivación a Secretaría</strong>
+              <span className="text-emerald-700 text-[11px]">Registrar y entregar el PDF definitivo</span>
             </div>
           </div>
         </div>
@@ -1547,34 +1460,13 @@ export default function MgeConstanciasTab({
         <div className="border border-slate-200 rounded-3xl bg-white p-10 text-center text-slate-400 font-bold text-xs">
           Sincronizando expedientes y padrón estudiantil...
         </div>
-      ) : (() => {
-        const q = searchQuery.trim().toLowerCase();
-        const filteredRecords = [...displayRecords]
-          .sort((a, b) => {
-            const aPending = a.status !== "Apto" && a.status !== "Certificado Emitido" ? 0 : 1;
-            const bPending = b.status !== "Apto" && b.status !== "Certificado Emitido" ? 0 : 1;
-            return aPending - bPending;
-          })
-          .filter((record) => {
-            if (statusFilter === "PENDING" && (record.status === "Apto" || record.status === "Certificado Emitido")) return false;
-            if (statusFilter === "APPROVED" && record.status !== "Apto" && record.status !== "Certificado Emitido") return false;
-            if (q) {
-              const st = processedStudents.find((row) => row.dni === record.studentDni);
-              const full = `${st?.lastName || ""} ${st?.name || ""} ${record.studentDni}`.toLowerCase();
-              if (!full.includes(q)) return false;
-            }
-            return true;
-          });
-
-        if (!filteredRecords.length) {
-          return (
-            <div className="border border-slate-200 rounded-3xl bg-white p-12 text-center text-slate-400 font-bold uppercase text-xs">
-              No hay expedientes que coincidan con el filtro seleccionado.
-            </div>
-          );
-        }
-
-        return filteredRecords.map((record) => {
+      ) : filteredRecords.length === 0 ? (
+        <div className="border border-slate-200 rounded-3xl bg-white p-12 text-center text-slate-400 font-bold uppercase text-xs">
+          No hay expedientes que coincidan con el filtro seleccionado.
+        </div>
+      ) : (
+        <>
+          {pagination.items.map((record) => {
           const student = processedStudents.find((row) => row.dni === record.studentDni);
           const progName =
             programs.find((program) => program.id === student?.programId)?.name ||
@@ -1592,8 +1484,12 @@ export default function MgeConstanciasTab({
               />
             </div>
           );
-        });
-      })()}
+          })}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <Pagination total={filteredRecords.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="expedientes" />
+          </div>
+        </>
+      )}
     </div>
   );
 }

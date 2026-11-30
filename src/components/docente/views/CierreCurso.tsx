@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { 
   X, FileSpreadsheet, CheckCircle2, GraduationCap, Download, 
@@ -58,6 +58,13 @@ export function CierreCurso({
 
   const [signPin, setSignPin] = useState("");
   const [toastNotice, setToastNotice] = useState<ToastNotice | null>(null);
+
+  useEffect(() => {
+    setIsSigned(Boolean(course.isGradesClosed));
+    setSignedDate(course.closedAt
+      ? new Date(course.closedAt).toLocaleString("es-PE", { dateStyle: "short", timeStyle: "short" })
+      : "Pendiente");
+  }, [course.id, course.isGradesClosed, course.closedAt]);
 
   const notify = (message: string, kind: ToastNotice["kind"] = "info") => {
     setToastNotice({ id: Date.now(), message, kind });
@@ -208,9 +215,18 @@ export function CierreCurso({
       return;
     }
 
-    const closedCourse = await closeCourseGradesApi(course.code, teacherDni);
-    if (!closedCourse) {
-      notify("No se pudo cerrar el acta en la base de datos. Verifique el backend e inténtelo nuevamente.", "error");
+    let closedCourse: any;
+    try {
+      closedCourse = await closeCourseGradesApi(course.code, teacherDni);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      if (reason === "STAFF_SESSION_REQUIRED" || reason === "STAFF_SESSION_EXPIRED") {
+        notify("La sesión del docente venció. Cierre sesión, vuelva a ingresar y repita la firma del acta.", "warning");
+      } else if (reason === "TEACHER_NOT_ASSIGNED") {
+        notify("El docente autenticado no está asignado a esta materia en Programación Académica.", "error");
+      } else {
+        notify(reason || "No se pudo cerrar el acta en la base de datos.", "error");
+      }
       return;
     }
 

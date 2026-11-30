@@ -56,3 +56,23 @@ export function selectStudentCourseIds(
   const source = explicitIds.length > 0 ? explicitIds : tasks.map((task) => task.courseId);
   return Array.from(new Set(source));
 }
+
+/**
+ * Builds the identifiers accepted by the current virtual classroom. Historical
+ * MongoDB course aliases are intentionally excluded: accepting them would mix
+ * resources from an obsolete course record with the active MPA course.
+ */
+export function buildStudentResourceCourseIds(
+  courseId: string,
+  courseCode?: string,
+  catalogCourseId?: string,
+  catalogCourseCode?: string,
+): string[] {
+  return Array.from(new Set([
+    `cur-${courseId}`,
+    courseId,
+    courseCode,
+    catalogCourseId,
+    catalogCourseCode,
+  ].filter((value): value is string => Boolean(value))));
+}

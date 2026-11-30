@@ -4,6 +4,7 @@ import { Enrollment, Applicant, AdmissionPeriod, StudentPersonalData } from "../
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../ui/Card";
 import PageHeader from "../../ui/PageHeader";
 import PageTransition from "../../ui/PageTransition";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface MatriculadosTabProps {
   enrollments: Enrollment[];
@@ -69,6 +70,7 @@ export const MatriculadosTab: React.FC<MatriculadosTabProps> = ({
   const totalMatriculados = matriculatedListInSearch.length;
   const elecMatriculados = matriculatedListInSearch.filter((item) => item.enr.programId === "electronica").length;
   const contMatriculados = matriculatedListInSearch.filter((item) => item.enr.programId === "contabilidad").length;
+  const pagination = usePagination<(typeof matriculatedListInSearch)[number]>(matriculatedListInSearch, 10, `${selectedPeriodId}|${searchQuery}|${careerFilter}`, "sfa_admin_enrolled_page_size");
 
   return (
     <PageTransition id="matriculados" className="space-y-6">
@@ -210,11 +212,11 @@ export const MatriculadosTab: React.FC<MatriculadosTabProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-slate-700 bg-white">
-                    {matriculatedListInSearch.map((item, idx) => {
+                    {pagination.items.map((item, idx) => {
                       const code = item.app?.applicantCode || `REG-${item.enr.studentDni.slice(0, 4)}`;
                       return (
                         <tr key={idx} className="hover:bg-slate-50/50 transition-all">
-                          <td className="p-4 text-center font-mono font-bold text-slate-400">{idx + 1}</td>
+                          <td className="p-4 text-center font-mono font-bold text-slate-400">{(pagination.page - 1) * pagination.pageSize + idx + 1}</td>
                           <td className="p-4 font-mono font-black text-[#9F062A] uppercase">{code}</td>
                           <td className="p-4 text-left">
                             <span className="font-black text-slate-900 block">
@@ -279,6 +281,7 @@ export const MatriculadosTab: React.FC<MatriculadosTabProps> = ({
                     })}
                   </tbody>
                 </table>
+                <Pagination total={matriculatedListInSearch.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="matriculados" />
               </div>
             )}
           </CardContent>

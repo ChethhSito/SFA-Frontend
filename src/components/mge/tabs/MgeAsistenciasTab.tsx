@@ -4,6 +4,7 @@ import { useAcademicCatalog } from "../../../context/AcademicCatalogContext";
 import { Course, AttendanceRecord } from "../../../types";
 import { ProcessedStudent } from "../mgeTypes";
 import { academicToday } from "../../../utils/attendance";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface Props {
   loading: boolean;
@@ -39,6 +40,7 @@ export default function MgeAsistenciasTab({
   // Filtros de Carrera y Ciclo
   const [filterCareer, setFilterCareer] = useState<string>("electricidad_industrial");
   const [filterCycle, setFilterCycle] = useState<string>("1");
+  const [studentSearch, setStudentSearch] = useState("");
 
   // Filtrar cursos oficiales consolidados
   const consolidatedOfficialCourses = useMemo(() => {
@@ -129,6 +131,11 @@ export default function MgeAsistenciasTab({
         return s.programId === (course.careerId || course.career);
       })
     : [];
+  const filteredAttendanceStudents = useMemo(() => {
+    const term = studentSearch.trim().toLowerCase();
+    return studentsInAttendanceCourse.filter((student) => !term || `${student.dni} ${student.name} ${student.lastName}`.toLowerCase().includes(term));
+  }, [studentSearch, studentsInAttendanceCourse]);
+  const pagination = usePagination<ProcessedStudent>(filteredAttendanceStudents, 10, `${selectedAttendanceCourseId}|${selectedAttendanceDate}|${studentSearch}`, "sfa_mge_attendance_page_size");
 
   const activeAttendanceRecord = attendance.find(
     (att) => att.courseId === (course?.id || selectedAttendanceCourseId) && att.date === selectedAttendanceDate
@@ -322,6 +329,9 @@ export default function MgeAsistenciasTab({
           </div>
         </div>
 
+        <div className="border-b border-slate-200 bg-white p-3">
+          <input aria-label="Buscar estudiante en asistencia" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Buscar por DNI o nombre..." className="w-full md:max-w-sm border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold" />
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
@@ -333,14 +343,14 @@ export default function MgeAsistenciasTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {studentsInAttendanceCourse.length === 0 ? (
+              {filteredAttendanceStudents.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="px-5 py-12 text-center text-slate-400 font-extrabold uppercase tracking-wider">
                     No hay alumnos matriculados en la carrera de esta asignatura ({course?.career || (isCourseContabilidad ? "Contabilidad" : "Electricidad Industrial")}).
                   </td>
                 </tr>
               ) : (
-                studentsInAttendanceCourse.map((st) => {
+                pagination.items.map((st) => {
                   const currentStatus = activeAttendanceRecord?.statusMap[st.dni] || "";
                   const initials = `${st.name?.charAt(0) || ""}${st.lastName?.charAt(0) || ""}`.toUpperCase();
 
@@ -427,6 +437,7 @@ export default function MgeAsistenciasTab({
             </tbody>
           </table>
         </div>
+        <Pagination total={filteredAttendanceStudents.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="estudiantes" />
       </div>
     </div>
   );

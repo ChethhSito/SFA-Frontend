@@ -70,4 +70,7 @@ export interface ProcessedStudent {
   shift: string;
   paymentStatus: string;
   cycleStatuses?: CycleStatus[];
+  groupId?: string;
+  courseGroupAssignments?: { courseId: string; groupId: string }[];
+  registeredCourses?: { courseId: string; groupId: string }[];
 }

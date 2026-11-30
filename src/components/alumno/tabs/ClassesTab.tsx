@@ -555,62 +555,10 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
     }
   };
 
-  const getLocalWeekTheme = (courseCode: string, week: number) => {
-    const rawName = activeCourse?.name || courseCode;
-    const cleanCourseName = rawName
-      .replace(/\s*\(.*?\)\s*/g, "")
-      .replace(/y\s+circuitos\s+cc/i, "")
-      .trim();
-
-    if (week === 1) {
-      return {
-        topic: `Semana 1: Introducción a ${cleanCourseName}`,
-        desc: "Presentación del syllabus, lineamientos y diagnóstico inicial."
-      };
-    }
-    if (week === 2) {
-      return {
-        topic: `Semana 2: Taller de ${cleanCourseName}`,
-        desc: "Leyes de Kirchhoff y análisis guiado de circuitos."
-      };
-    }
-    if (week === 3) {
-      return {
-        topic: `Semana 3: Laboratorio de ${cleanCourseName}`,
-        desc: "Prácticas de laboratorio, mediciones y resolución de problemas."
-      };
-    }
-    if (week === 4) {
-      return {
-        topic: `Semana 4: Control Formativo de ${cleanCourseName}`,
-        desc: "Revisión técnica de informes y verificación de avances de Unidad 1."
-      };
-    }
-    if (week === 8) {
-      return {
-        topic: `Semana 8: Examen Parcial de ${cleanCourseName}`,
-        desc: "Evaluación oficial de medio ciclo y consolidación técnica."
-      };
-    }
-    if (week === 16) {
-      return {
-        topic: `Semana 16: Evaluación Final de ${cleanCourseName}`,
-        desc: "Cierre del periodo lectivo y sustentación de proyectos finales."
-      };
-    }
-
-    const subWeek = ((week - 1) % 4) + 1;
-    const subThemes = [
-      `Teoría de ${cleanCourseName}`,
-      `Taller de ${cleanCourseName}`,
-      `Laboratorio de ${cleanCourseName}`,
-      `Control y Avance de ${cleanCourseName}`
-    ];
-    const unitNumber = Math.ceil(week / 4);
-
+  const getWeekHeader = (week: number) => {
     return {
-      topic: `Semana ${week}: ${subThemes[subWeek - 1]}`,
-      desc: `Sesión de aprendizaje práctico y desarrollo de competencias técnicas (Unidad ${unitNumber}).`
+      topic: `Semana ${week}: registros académicos`,
+      desc: "Solo se muestran contenidos publicados y guardados por el docente."
     };
   };
 
@@ -997,15 +945,17 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
 
   const activeCourseDbId = getMappedCourseId(activeCourse.code);
   const rawCourseId = activeCourse.id?.replace(/^cur-/, "");
+  const activeResourceCourseIds = selectedComponent?.dbCourseId
+    ? [selectedComponent.dbCourseId]
+    : (activeCourse.resourceCourseIds || [
+        activeCourse.id,
+        rawCourseId,
+        activeCourse.code,
+        activeCourseDbId,
+      ].filter(Boolean));
   const matchesActiveCourse = (targetCourseId?: string) => {
     if (!targetCourseId) return false;
-    return (
-      activeCourse.attendanceCourseIds?.includes(targetCourseId) ||
-      targetCourseId === activeCourse.id ||
-      targetCourseId === rawCourseId ||
-      targetCourseId === activeCourse.code ||
-      targetCourseId === activeCourseDbId
-    );
+    return activeResourceCourseIds.includes(targetCourseId);
   };
 
   const filteredDBMaterials = materials.filter(m => {
@@ -1211,9 +1161,7 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
     setExpandedStudentWeeks(prev => ({ ...prev, [wNum]: !prev[wNum] }));
   };
 
-  const courseResourceIds = selectedComponent?.dbCourseId
-    ? [selectedComponent.dbCourseId]
-    : (activeCourse.attendanceCourseIds || [activeCourse.id]);
+  const courseResourceIds = activeResourceCourseIds;
   const validAssignments = assignments.filter((assignment) => courseResourceIds.includes(assignment.courseId) && !assignment.title.startsWith("[Planilla] "));
   const courseGrades = validAssignments
     .flatMap((assignment) => assignment.submissions || [])
@@ -2001,7 +1949,7 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
         )}
 
         {activeCourseSection === "week" && (() => {
-          const weekTheme = getLocalWeekTheme(activeCourse.code, selectedClassWeek);
+          const weekTheme = getWeekHeader(selectedClassWeek);
           return (
             <div className="space-y-6">
               {/* Themed Week Header Banner (Idéntico estilo institucional que Docente) */}
@@ -2699,9 +2647,9 @@ export const ClassesTab: React.FC<ClassesTabProps> = ({
                     );
                   }
 
-                  const activeSchedule = selectedComponent?.schedule || activeCourse?.schedule || "Lunes 08:00 AM - 10:00 AM";
-                  const activeClassroom = selectedComponent?.classroom || activeCourse?.classroom || "Aula 101 - Pabellón A";
-                  const activeTeacher = selectedComponent?.teacher || activeCourse?.teacherName || "Manuel Ramos Salazar";
+                  const activeSchedule = selectedComponent?.schedule || activeCourse?.schedule || "Horario no registrado";
+                  const activeClassroom = selectedComponent?.classroom || activeCourse?.classroom || "Aula no registrada";
+                  const activeTeacher = selectedComponent?.teacher || activeCourse?.teacherName || "Docente no registrado";
 
                   return (
                     <div className="space-y-6 font-sans text-left">

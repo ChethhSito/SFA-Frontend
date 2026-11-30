@@ -5,6 +5,7 @@ import { Card } from "../../ui/Card";
 import PageHeader from "../../ui/PageHeader";
 import PageTransition from "../../ui/PageTransition";
 import { useAcademicCatalog } from "../../../context/AcademicCatalogContext";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface SecretariaTabProps {
   applicants: Applicant[];
@@ -36,6 +37,18 @@ export const SecretariaTab: React.FC<SecretariaTabProps> = ({
   renderPeriodSelector,
 }) => {
   const { programs } = useAcademicCatalog();
+  const filteredApplicants = applicants
+    .filter((app) => !selectedPeriodId || selectedPeriodId === "all" || app.periodId === selectedPeriodId)
+    .filter((app) => {
+      const matchesQuery = `${app.name} ${app.lastName} ${app.dni} ${app.applicantCode || ""}`.toLowerCase().includes(searchQuery.toLowerCase());
+      if (!matchesQuery || (prepostulantesCareerFilter !== "all" && app.programId !== prepostulantesCareerFilter)) return false;
+      if (applicantFilterType === "pending") return app.folderStatus === "Pending";
+      if (applicantFilterType === "observed") return app.folderStatus === "Observed";
+      if (applicantFilterType === "approved") return app.folderStatus === "Approved";
+      if (applicantFilterType === "enrolled") return app.folderStatus === "Enrolled";
+      return true;
+    });
+  const pagination = usePagination<Applicant>(filteredApplicants, 10, `${selectedPeriodId}|${searchQuery}|${prepostulantesCareerFilter}|${applicantFilterType}`, "sfa_admin_dossiers_page_size");
   return (
     <PageTransition id="secretaria" className="space-y-6">
       <PageHeader
@@ -148,30 +161,6 @@ export const SecretariaTab: React.FC<SecretariaTabProps> = ({
 
       {/* 4. Applicants List Grid */}
       {(() => {
-        const activeApplicants = applicants.filter(
-          (app) =>
-            !selectedPeriodId ||
-            selectedPeriodId === "all" || app.periodId === selectedPeriodId
-        );
-        const filteredApplicants = activeApplicants.filter((app) => {
-          const fullName = `${app.name} ${app.lastName}`.toLowerCase();
-          const matchesQuery =
-            fullName.includes(searchQuery.toLowerCase()) ||
-            app.dni.includes(searchQuery) ||
-            (app.applicantCode && app.applicantCode.toLowerCase().includes(searchQuery.toLowerCase()));
-          if (!matchesQuery) return false;
-
-          if (prepostulantesCareerFilter !== "all" && app.programId !== prepostulantesCareerFilter) {
-            return false;
-          }
-
-          if (applicantFilterType === "pending") return app.folderStatus === "Pending";
-          if (applicantFilterType === "observed") return app.folderStatus === "Observed";
-          if (applicantFilterType === "approved") return app.folderStatus === "Approved";
-          if (applicantFilterType === "enrolled") return app.folderStatus === "Enrolled";
-          return true;
-        });
-
         if (filteredApplicants.length === 0) {
           return (
             <div className="p-12 text-center bg-white rounded-xl border border-slate-150 shadow-xs">
@@ -200,7 +189,7 @@ export const SecretariaTab: React.FC<SecretariaTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white font-semibold text-slate-700">
-                  {filteredApplicants.map((app) => {
+                  {pagination.items.map((app) => {
                     const effectivePaymentStatus = app.paymentStatus || "No Pagado";
 
                     const rawDocs: any = app.docs || {};
@@ -318,6 +307,7 @@ export const SecretariaTab: React.FC<SecretariaTabProps> = ({
                   })}
                 </tbody>
               </table>
+              <Pagination total={filteredApplicants.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="expedientes" />
             </div>
           </Card>
         );

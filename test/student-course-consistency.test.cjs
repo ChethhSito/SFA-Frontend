@@ -53,6 +53,26 @@ test('explicit registered group wins over the main group for each course', () =>
   assert.deepEqual(selected.map((task) => task.id), ['evening']);
 });
 
+test('student resources use the active MPA course and exclude a legacy MongoDB alias', () => {
+  const ids = planning.buildStudentResourceCourseIds('ele_p1_4', 'EEI-104', 'ele_p1_4', 'EEI-104');
+  assert.deepEqual([...ids], ['cur-ele_p1_4', 'ele_p1_4', 'EEI-104']);
+  assert.equal(ids.includes('6ac5467f89d8d9848d75dedf'), false);
+});
+
+test('MGE excludes a legacy grade book when the active MPA resource exists', () => {
+  const assignments = [
+    { courseId: '6ac5467f89d8d9848d75dedf', title: '[Planilla] PC1' },
+    { courseId: 'ele_p1_4', title: '[Planilla] PC1' },
+  ];
+  const selected = grades.selectOfficialCourseAssignments(assignments, {
+    id: '6ac5467f89d8d9848d75dedf',
+    code: 'EEI-104',
+    resourceCourseIds: ['ele_p1_4', 'EEI-104'],
+  });
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].courseId, 'ele_p1_4');
+});
+
 test('course closure prioritizes the manually saved NPA from the grading sheet', () => {
   const assignments = [
     { title: 'Actividad semanal', submissions: [{ studentDni: '74859612', grade: 12 }] },
@@ -75,6 +95,26 @@ test('course closure averages NPA evaluations registered in different weeks', ()
     { title: '[Semana 4] [NPA] Nota de Participación', kind: 'assessment', submissions: [{ studentDni: '74859612', grade: 14 }] },
   ];
   assert.equal(grades.resolveCourseComponentGrade(assignments, 'NPA', '74859612'), 17);
+});
+
+test('MGE calculates the same official weighted grade stored by the teacher', () => {
+  const assignments = ['NPA', 'PC1', 'PC2', 'EX_FINAL'].map((component) => ({
+    title: `[Planilla] ${component}`,
+    kind: 'assessment',
+    curricularComponent: component,
+    submissions: [{ studentDni: '74859612', grade: 16 }],
+  }));
+  const formula = formulas.getCourseFormula('EEI-104');
+  assert.equal(grades.resolveCourseFinalGrade(assignments, formula.variables, '74859612'), 16);
+});
+
+test('MGE keeps a final grade pending when an official component is missing', () => {
+  const assignments = ['NPA', 'PC1', 'PC2'].map((component) => ({
+    title: `[Planilla] ${component}`,
+    submissions: [{ studentDni: '74859612', grade: 16 }],
+  }));
+  const formula = formulas.getCourseFormula('EEI-104');
+  assert.equal(grades.resolveCourseFinalGrade(assignments, formula.variables, '74859612'), null);
 });
 
 test('EEI courses use the same official formulas as their EIND legacy aliases', () => {

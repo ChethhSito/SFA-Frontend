@@ -65,7 +65,11 @@ export function BankReconciliationPanel({ obligations, onConfirmed }: Props) {
     setBusy(true); setError('');
     try {
       const fileBase64 = await fileToBase64(file);
-      const result = await bankReconciliationRequest<{ validatedObligationIds: string[]; repeated: boolean }>(
+      const result = await bankReconciliationRequest<{
+        validatedObligationIds: string[];
+        newlyValidatedObligationIds?: string[];
+        repeated: boolean;
+      }>(
         'confirm',
         file.name,
         rows,
@@ -78,8 +82,12 @@ export function BankReconciliationPanel({ obligations, onConfirmed }: Props) {
         }
       );
       onConfirmed(result.validatedObligationIds, file.name);
-      setMessage(result.repeated ? 'Este reporte ya se había importado. Se recuperó el resultado anterior.' :
-        `Reporte consolidado guardado en MongoDB con custodia de archivo original (.xlsx). ${result.validatedObligationIds.length} pago(s) validado(s) y matrícula vinculada.`);
+      const newCount = result.newlyValidatedObligationIds?.length ?? result.validatedObligationIds.length;
+      setMessage(result.repeated
+        ? newCount > 0
+          ? `El reporte ya existía y se volvió a conciliar. Se validaron ${newCount} pago(s) nuevo(s) registrado(s) después de la primera importación.`
+          : 'Este reporte ya se había importado y no contiene coincidencias nuevas. Se sincronizó el resultado anterior.'
+        : `Reporte consolidado guardado en MongoDB con custodia de archivo original (.xlsx). ${newCount} pago(s) validado(s) y matrícula vinculada.`);
       setPreview(null);
       void loadHistory();
     } catch (e) { setError((e as Error).message); }

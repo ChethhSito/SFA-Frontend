@@ -26,6 +26,7 @@ import {
 import { Applicant, Enrollment } from "../../../types";
 import PageTransition from "../../ui/PageTransition";
 import Button from "../../ui/Button";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface MatriculaTabProps {
   applicants: Applicant[];
@@ -223,6 +224,7 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = ({
       return true;
     });
   }, [admittedCandidates, careerFilter, searchTerm, statusFilter, enrollments]);
+  const pagination = usePagination<Applicant>(filteredCandidates, 10, `${selectedPeriodId}|${careerFilter}|${searchTerm}|${statusFilter}`, "sfa_admin_enrollment_candidates_page_size");
 
   // Selected candidate logic
   const targetDni = selectedMatriculaDni || (filteredCandidates[0]?.dni || null);
@@ -504,7 +506,7 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = ({
                 </p>
               </div>
             ) : (
-              filteredCandidates.map((cand) => {
+              pagination.items.map((cand) => {
                 const candEnr = enrollments.find((e) => e.studentDni === cand.dni);
                 const isEnr = candEnr?.academicStatus === "MATRICULADO";
                 const isPaid = candEnr?.paymentStatus === "Validado";
@@ -589,6 +591,7 @@ export const MatriculaTab: React.FC<MatriculaTabProps> = ({
               })
             )}
           </div>
+          <Pagination total={filteredCandidates.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="ingresantes" />
         </div>
 
         {/* PANEL DERECHO: DETALLE Y CONFIGURACIÓN DE MATRÍCULA */}

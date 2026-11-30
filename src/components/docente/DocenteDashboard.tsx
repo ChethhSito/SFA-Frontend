@@ -447,6 +447,9 @@ export default function DocenteDashboard({
       Object.entries(courseTasksMap).forEach(([cId, tList]) => {
         const mpaCourse = scheduleData.courses?.find((c) => c.id === cId || c.code === cId);
         if (!mpaCourse) return;
+        const persistedCourse = allCourses.find((course) =>
+          course.code === mpaCourse.code && (course.isGradesClosed || course.closedAt)
+        ) || allCourses.find((course) => course.code === mpaCourse.code);
 
         // Verify cycle alignment
         const group = scheduleData.groups?.find((g) => g.id === tList[0].groupId);
@@ -476,7 +479,10 @@ export default function DocenteDashboard({
           endDate: selectedTeacherPeriod.includes("II") ? "2027-12-17" : "2027-07-30",
           studentCount: 1,
           description: `Unidad didáctica del Ciclo ${courseCycle}. Formación oficial técnica en ${mpaCourse.name}.`,
-          formula: "NF = 0.20*NPA + 0.20*PC1 + 0.20*PC2 + 0.40*EX_FINAL"
+          formula: "NF = 0.20*NPA + 0.20*PC1 + 0.20*PC2 + 0.40*EX_FINAL",
+          isGradesClosed: Boolean(mpaCourse.isGradesClosed || persistedCourse?.isGradesClosed),
+          closedByTeacherDni: mpaCourse.closedByTeacherDni || persistedCourse?.closedByTeacherDni,
+          closedAt: mpaCourse.closedAt || persistedCourse?.closedAt,
         });
       });
 
@@ -590,7 +596,7 @@ export default function DocenteDashboard({
     (safeDirectoryCoursePage - 1) * DIRECTORY_COURSES_PER_PAGE,
     safeDirectoryCoursePage * DIRECTORY_COURSES_PER_PAGE
   );
-  const selectedCourse = allCourses.find((c) => c.id === selectedCourseId) || teacherCourses.find((c) => c.id === selectedCourseId) || null;
+  const selectedCourse = teacherCourses.find((c) => c.id === selectedCourseId) || allCourses.find((c) => c.id === selectedCourseId) || null;
 
   useEffect(() => {
     if (selectedCourse) {
@@ -602,10 +608,18 @@ export default function DocenteDashboard({
 
   const activeCourseStudents = useMemo(() => {
     const targetProg = (selectedCourse?.careerId || selectedCourse?.career || "").toLowerCase().trim();
+    const selectedCourseRefs = new Set([
+      selectedCourse?.id,
+      selectedCourse?.code,
+      ...(selectedCourse?.resourceCourseIds || []),
+    ].filter(Boolean));
     const matched = (enrollments || [])
       .filter((e) => {
-        const isMat = e.academicStatus === "MATRICULADO" || e.academicStatus === "ADMITIDO";
-        if (!isMat) return false;
+        if (e.academicStatus !== "MATRICULADO") return false;
+        if (e.registeredCourses?.length) {
+          const isRegistered = e.registeredCourses.some((registration) => selectedCourseRefs.has(registration.courseId));
+          if (!isRegistered) return false;
+        }
         if (!targetProg) return true;
         const prog = (e.programId || "").toLowerCase().trim();
         return prog.includes(targetProg) || targetProg.includes(prog);
@@ -613,7 +627,7 @@ export default function DocenteDashboard({
       .map((e) => studentsList[e.studentDni])
       .filter(Boolean);
 
-    if (matched.length > 0) return matched;
+    if ((enrollments || []).length > 0) return matched;
     const rosterFallback = getDynamicRoster(targetProg);
     return rosterFallback.map((r) => ({
       dni: r.dni,

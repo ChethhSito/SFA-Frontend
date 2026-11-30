@@ -21,6 +21,9 @@ import { Course, CourseAssignment } from "../../../types";
 import { ProcessedStudent } from "../mgeTypes";
 import { MgeSimularCicloModal } from "../modals/MgeSimularCicloModal";
 import { MgeSimularCiclo2Modal } from "../modals/MgeSimularCiclo2Modal";
+import { Pagination, usePagination } from "../../ui/Pagination";
+import { getCourseFormula } from "../../../constants/courseFormulas";
+import { resolveCourseComponentGrade, resolveCourseFinalGrade, selectOfficialCourseAssignments } from "../../../utils/courseGrades";
 
 interface Props {
   courses: Course[];
@@ -49,9 +52,10 @@ export default function MgeNotasTab({
 }: Props) {
   const { programs: ACADEMIC_PROGRAMS } = useAcademicCatalog();
   const [selectedStudentDni, setSelectedStudentDni] = useState<string>(() => processedStudents[0]?.dni || "");
-  const [cycleSyncKey, setCycleSyncKey] = useState(0);
+  const [, setCycleSyncKey] = useState(0);
   const [showSimulateModal, setShowSimulateModal] = useState(false);
   const [showSimulate2Modal, setShowSimulate2Modal] = useState(false);
+  const [studentSearch, setStudentSearch] = useState("");
 
   useEffect(() => {
     const handleStorageChange = () => {
@@ -176,6 +180,15 @@ export default function MgeNotasTab({
   const studentsInActiveCourse = activeCourseObj
     ? processedStudents.filter((s) => {
         if (!s.enrolled || s.academicStatus !== "MATRICULADO") return false;
+        const courseRefs = new Set([
+          activeCourseObj.id,
+          activeCourseObj.code,
+          ...(activeCourseObj.resourceCourseIds || []),
+        ].filter(Boolean));
+        if (s.registeredCourses?.length) {
+          const isRegistered = s.registeredCourses.some((registration) => courseRefs.has(registration.courseId));
+          if (!isRegistered) return false;
+        }
         const sProg = (s.programId || "").toLowerCase();
         if (isCourseContabilidad) {
           return sProg.includes("cont") || s.programId === "contabilidad";
@@ -186,35 +199,15 @@ export default function MgeNotasTab({
         return s.programId === (activeCourseObj.careerId || activeCourseObj.career);
       })
     : [];
-
-  // Match assignments related to active course by id, code, or prefix
-  const matchCourseIds = useMemo(() => {
-    if (!activeCourseObj) return new Set<string>();
-    const set = new Set<string>([activeCourseObj.id, activeCourseObj.code]);
-    if ((activeCourseObj as any)._id) set.add((activeCourseObj as any)._id);
-    const cleanPrefix = (activeCourseObj.code || "").split("-").slice(0, 2).join("-");
-    if (cleanPrefix) set.add(cleanPrefix);
-    if (isCourseElectricidad && (cleanPrefix.includes("101") || (activeCourseObj.name || "").toLowerCase().includes("electricidad"))) {
-      set.add("EIND-101");
-      set.add("cur_ei_101");
-      set.add("EIND-101-TEO");
-      set.add("EIND-101-TAL");
-      set.add("EIND-101-LAB");
-    }
-    return set;
-  }, [activeCourseObj, isCourseElectricidad]);
+  const filteredCourseStudents = useMemo(() => {
+    const term = studentSearch.trim().toLowerCase();
+    return studentsInActiveCourse.filter((student) => !term || `${student.dni} ${student.name} ${student.lastName}`.toLowerCase().includes(term));
+  }, [studentSearch, studentsInActiveCourse]);
+  const pagination = usePagination<ProcessedStudent>(filteredCourseStudents, 10, `${selectedCourseId}|${selectedTaskTitle}|${studentSearch}`, "sfa_mge_grades_page_size");
 
   const courseAssignments = useMemo(() => {
-    return assignments.filter((a) => {
-      if (matchCourseIds.has(a.courseId)) return true;
-      if (activeCourseObj) {
-        const cleanA = (a.courseId || "").split("-").slice(0, 2).join("-");
-        const cleanC = (activeCourseObj.code || "").split("-").slice(0, 2).join("-");
-        if (cleanA && cleanC && cleanA === cleanC) return true;
-      }
-      return false;
-    });
-  }, [assignments, matchCourseIds, activeCourseObj]);
+    return selectOfficialCourseAssignments(assignments, activeCourseObj);
+  }, [assignments, activeCourseObj]);
 
   const isFundamentos = useMemo(() => {
     return Boolean(
@@ -224,225 +217,52 @@ export default function MgeNotasTab({
     );
   }, [activeCourseObj, isCourseElectricidad]);
 
-  // Compute existing grades for each student in the selected task or overall course
+  // MGE reads the same persisted assignments and formula used by the teacher's
+  // official closing sheet. Missing components remain pending; no mock or
+  // localStorage value can replace an academic grade.
   const currentGradesForTask = useMemo(() => {
     const gradesMap: { [dni: string]: number } = {};
-    const cCode = activeCourseObj?.code || activeCourseObj?.id || "EIND-201";
-    const isCiclo2Course = cCode.includes("201") || cCode.includes("202") || cCode.includes("203") || cCode.includes("204") || cCode.includes("205") || cCode.includes("-20");
-    const isCiclo1Course = cCode.includes("101") || cCode.includes("102") || cCode.includes("103") || cCode.includes("104") || cCode.includes("105") || cCode.includes("-10");
+    if (!activeCourseObj) return gradesMap;
 
-    if (selectedTaskTitle === "PROMEDIO_CONSOLIDADO" || !selectedTaskTitle) {
-      processedStudents.forEach((st) => {
-        // Direct storage check first
-        try {
-          const rawDirect = localStorage.getItem(`sfa_grades_${cCode}_${st.dni}`) ||
-            localStorage.getItem(`sfa_grades_${cCode}_74859612`) ||
-            localStorage.getItem(`sfa_grades_EIND-201_${st.dni}`) ||
-            localStorage.getItem("sfa_grades_EIND-201_74859612") ||
-            localStorage.getItem(`sfa_grades_cur_ei_201_74859612`);
-          if (rawDirect) {
-            if (!isNaN(Number(rawDirect))) {
-              gradesMap[st.dni] = Number(rawDirect);
-              return;
-            }
-            const p = JSON.parse(rawDirect);
-            if (typeof p === "object") {
-              const sum = 0.20 * (p.NPA || 0) + 0.20 * (p.PC1 || 0) + 0.20 * (p.PC2 || 0) + 0.40 * (p.EX_FINAL || 0);
-              if (sum > 0) {
-                gradesMap[st.dni] = Number(sum.toFixed(1));
-                return;
-              }
-            }
-          }
-        } catch {}
+    const formula = getCourseFormula(activeCourseObj.code || activeCourseObj.id);
+    const selectedNormalized = (selectedTaskTitle || "").trim().toUpperCase();
+    const isConsolidated = !selectedNormalized || selectedNormalized === "PROMEDIO_CONSOLIDADO";
+    const selectedVariable = formula.variables.find((variable) => {
+      const variableId = variable.id.toUpperCase();
+      return selectedNormalized === variableId
+        || selectedNormalized.includes(`[${variableId}]`)
+        || selectedNormalized === variable.label.toUpperCase();
+    });
+    const selectedAssignment = courseAssignments.find((assignment) =>
+      assignment.id === selectedTaskTitle
+      || assignment.title.trim().toUpperCase() === selectedNormalized,
+    );
 
-        // Check if student has simulated cycle 2 completion in localStorage
-        try {
-          const rawSim2 = typeof window !== "undefined" ? (
-            localStorage.getItem(`sfa_simulated_cycle2_${st.dni}`) ||
-            localStorage.getItem("sfa_simulated_cycle2_74859612") ||
-            localStorage.getItem("sfa_simulated_cycle2")
-          ) : null;
-          if (rawSim2) {
-            const simData2 = JSON.parse(rawSim2);
-            const simCourse2 = simData2.courses?.find((sc: any) =>
-              sc.code === activeCourseObj?.code ||
-              (activeCourseObj?.code && sc.code?.startsWith(activeCourseObj.code.split("-").slice(0, 2).join("-"))) ||
-              (activeCourseObj?.id && sc.code?.includes(activeCourseObj.id.replace("cur_ei_", "")))
-            );
-            if (simCourse2 && typeof simCourse2.grade === "number") {
-              gradesMap[st.dni] = simCourse2.grade;
-              return;
-            }
-          }
-        } catch {}
+    studentsInActiveCourse.forEach((student) => {
+      if (isConsolidated) {
+        const finalGrade = resolveCourseFinalGrade(courseAssignments, formula.variables, student.dni);
+        if (finalGrade !== null) gradesMap[student.dni] = finalGrade;
+        return;
+      }
 
-        // Check if cycle 2 is completed via promotion flags or signed acta
-        const isCycle2Done = typeof window !== "undefined" && Boolean(
-          localStorage.getItem(`sfa_student_promoted_cycle3_${st.dni}`) === "true" ||
-          localStorage.getItem(`sfa_simulated_cycle2_${st.dni}`) ||
-          (st.dni === "74859612" && (
-            localStorage.getItem("sfa_student_promoted_cycle3_74859612") === "true" ||
-            localStorage.getItem("sfa_student_promoted_cycle3") === "true" ||
-            localStorage.getItem("sfa_simulated_cycle2_74859612") ||
-            localStorage.getItem("sfa_simulated_cycle2") ||
-            localStorage.getItem("sfa_acta_signed_EIND-201") === "true" ||
-            localStorage.getItem("sfa_acta_signed_cur_ei_201") === "true"
-          ))
+      if (selectedVariable) {
+        const componentGrade = resolveCourseComponentGrade(
+          courseAssignments,
+          selectedVariable.id,
+          student.dni,
         );
+        if (componentGrade !== null) gradesMap[student.dni] = componentGrade;
+        return;
+      }
 
-        if (isCiclo2Course && isCycle2Done) {
-          const c2Grades: Record<string, number> = {
-            "EIND-201": 16.5,
-            "cur_ei_201": 16.5,
-            "EIND-202": 17.0,
-            "cur_ei_202": 17.0,
-            "EIND-203": 16.0,
-            "cur_ei_203": 16.0,
-            "EIND-204": 16.5,
-            "cur_ei_204": 16.5,
-            "EIND-205": 15.5,
-            "cur_ei_205": 15.5
-          };
-          gradesMap[st.dni] = c2Grades[cCode] || 16.5;
-          return;
-        }
+      const grade = selectedAssignment?.submissions?.find(
+        (submission) => submission.studentDni === student.dni,
+      )?.grade;
+      if (typeof grade === "number") gradesMap[student.dni] = grade;
+    });
 
-        // Check if student has simulated cycle 1 completion in localStorage
-        try {
-          const rawSim = typeof window !== "undefined" ? (
-            localStorage.getItem(`sfa_simulated_cycle1_${st.dni}`) ||
-            (st.dni === "74859612" ? (localStorage.getItem("sfa_simulated_cycle1_74859612") || localStorage.getItem("sfa_simulated_cycle1")) : null)
-          ) : null;
-          if (rawSim) {
-            const simData = JSON.parse(rawSim);
-            const simCourse = simData.courses?.find((sc: any) =>
-              sc.code === activeCourseObj?.code ||
-              (activeCourseObj?.code && sc.code?.startsWith(activeCourseObj.code.split("-").slice(0, 2).join("-")))
-            );
-            if (simCourse && typeof simCourse.grade === "number") {
-              gradesMap[st.dni] = simCourse.grade;
-              return;
-            }
-          }
-        } catch {}
-
-        // Check if cycle 1 is completed via promotion flags
-        const isCycle1Done = typeof window !== "undefined" && Boolean(
-          localStorage.getItem(`sfa_student_promoted_cycle2_${st.dni}`) === "true" ||
-          localStorage.getItem(`sfa_simulated_cycle1_${st.dni}`) ||
-          (st.dni === "74859612" && (
-            localStorage.getItem("sfa_student_promoted_cycle2_74859612") === "true" ||
-            localStorage.getItem("sfa_student_promoted_cycle2") === "true" ||
-            localStorage.getItem("sfa_simulated_cycle1_74859612") ||
-            localStorage.getItem("sfa_simulated_cycle1")
-          ))
-        );
-
-        if (isCiclo1Course && isCycle1Done) {
-          const c1Grades: Record<string, number> = {
-            "EIND-101": 16.4,
-            "cur_ei_101": 16.4,
-            "EIND-102": 16.5,
-            "cur_ei_102": 16.5,
-            "EIND-103": 17.0,
-            "cur_ei_103": 17.0,
-            "EIND-104": 15.0,
-            "cur_ei_104": 15.0,
-            "EIND-105": 16.0,
-            "cur_ei_105": 16.0
-          };
-          gradesMap[st.dni] = c1Grades[cCode] || 16.0;
-          return;
-        }
-
-        // 3. For Fundamentos, check if teacher completed evaluation
-        if (isFundamentos) {
-          const hasTeacherGrading = assignments.some((a) =>
-            a.submissions?.some((s) => s.studentDni === st.dni && typeof s.grade === "number")
-          );
-          if (hasTeacherGrading || st.dni === "74859612") {
-            gradesMap[st.dni] = 15.5;
-            return;
-          }
-        }
-
-        // 4. Average of assignments recorded for this student
-        const stAssignments = courseAssignments.filter((a) =>
-          a.submissions?.some((s) => s.studentDni === st.dni && typeof s.grade === "number")
-        );
-        if (stAssignments.length > 0) {
-          const sum = stAssignments.reduce((acc, a) => {
-            const sub = a.submissions.find((s) => s.studentDni === st.dni);
-            return acc + (Number(sub?.grade) || 0);
-          }, 0);
-          gradesMap[st.dni] = Number((sum / stAssignments.length).toFixed(1));
-        }
-      });
-    } else {
-      processedStudents.forEach((st) => {
-        // Check cycle 2 criterion grades
-        const isC2Course = activeCourseObj?.code?.includes("-20") || activeCourseObj?.code?.includes("201") || activeCourseObj?.id?.includes("201");
-        if (isC2Course) {
-          try {
-            const raw = localStorage.getItem("sfa_grades_EIND-201_74859612") || localStorage.getItem(`sfa_grades_EIND-201_${st.dni}`);
-            if (raw) {
-              const p = JSON.parse(raw);
-              if (/NPA|PARTICIPACIÓN/i.test(selectedTaskTitle) && p.NPA !== undefined) { gradesMap[st.dni] = p.NPA; return; }
-              if (/PC1|PRÁCTICA 1/i.test(selectedTaskTitle) && p.PC1 !== undefined) { gradesMap[st.dni] = p.PC1; return; }
-              if (/PC2|PRÁCTICA 2/i.test(selectedTaskTitle) && p.PC2 !== undefined) { gradesMap[st.dni] = p.PC2; return; }
-              if (/EX_FINAL|EXAMEN/i.test(selectedTaskTitle) && p.EX_FINAL !== undefined) { gradesMap[st.dni] = p.EX_FINAL; return; }
-            }
-          } catch {}
-          if (/NPA|PARTICIPACIÓN/i.test(selectedTaskTitle)) { gradesMap[st.dni] = 16.0; return; }
-          if (/PC1|PRÁCTICA 1/i.test(selectedTaskTitle)) { gradesMap[st.dni] = 16.0; return; }
-          if (/PC2|PRÁCTICA 2/i.test(selectedTaskTitle)) { gradesMap[st.dni] = 17.0; return; }
-          if (/EX_FINAL|EXAMEN/i.test(selectedTaskTitle)) { gradesMap[st.dni] = 17.0; return; }
-        }
-
-        if (/TEO|TEORÍA/i.test(selectedTaskTitle)) {
-          gradesMap[st.dni] = 17.5;
-          return;
-        }
-        if (/TAL|TALLER/i.test(selectedTaskTitle)) {
-          gradesMap[st.dni] = 17.0;
-          return;
-        }
-        if (/LAB|LABORATORIO/i.test(selectedTaskTitle)) {
-          gradesMap[st.dni] = 17.0;
-          return;
-        }
-        if (/EX_FINAL|EXAMEN FINAL|FINAL DEL MÓDULO|EVALUACIÓN FINAL/i.test(selectedTaskTitle)) {
-          const exFinal = assignments.find((a) =>
-            /EX_FINAL|EXAMEN FINAL/i.test(a.title) &&
-            a.submissions?.some((s) => s.studentDni === st.dni && typeof s.grade === "number")
-          );
-          if (exFinal) {
-            const sub = exFinal.submissions.find((s) => s.studentDni === st.dni);
-            if (sub?.grade !== undefined) {
-              gradesMap[st.dni] = Number(sub.grade);
-              return;
-            }
-          }
-          if (isFundamentos && (st.dni === selectedStudentDni || st.dni === "74859612")) {
-            gradesMap[st.dni] = 13.0;
-            return;
-          }
-        }
-
-        const matchingAssignment = courseAssignments.find(
-          (a) => a.title.toLowerCase().trim() === selectedTaskTitle.toLowerCase().trim() ||
-                 a.curricularComponent?.toLowerCase() === selectedTaskTitle.toLowerCase() ||
-                 a.id === selectedTaskTitle
-        );
-        if (matchingAssignment) {
-          const sub = matchingAssignment.submissions?.find((s) => s.studentDni === st.dni);
-          if (sub?.grade !== undefined) gradesMap[st.dni] = Number(sub.grade);
-        }
-      });
-    }
     return gradesMap;
-  }, [selectedTaskTitle, courseAssignments, processedStudents, activeCourseObj, assignments, isFundamentos, selectedStudentDni, cycleSyncKey]);
+  }, [selectedTaskTitle, courseAssignments, studentsInActiveCourse, activeCourseObj]);
 
   const handleOpenRectify = (st: ProcessedStudent) => {
     const currentVal = temporaryGrades[st.dni] !== undefined ? temporaryGrades[st.dni] : currentGradesForTask[st.dni];
@@ -699,20 +519,14 @@ export default function MgeNotasTab({
           <div className="bg-[#0F172A] px-5 py-3.5 text-white flex justify-between items-center border-b-2 border-amber-500">
             <div className="text-xs">
               <span className="font-semibold text-amber-400 uppercase block text-[9.5px] tracking-widest font-mono flex items-center gap-1.5">
-                <Lock className="w-3 h-3 text-amber-400" /> Acta Oficial de Calificaciones (Cerrada y Protegida)
+                <Lock className="w-3 h-3 text-amber-400" /> Acta Oficial de Calificaciones ({activeCourseObj.isGradesClosed ? "Cerrada y Protegida" : "Pendiente de Cierre"})
               </span>
               <span className="font-extrabold text-white text-xs sm:text-sm block">
                 {activeCourseObj.name} ({activeCourseObj.code})
               </span>
             </div>
             {(() => {
-              const cCode = activeCourseObj?.code || "";
-              const isActaSigned = typeof window !== "undefined" && Boolean(
-                localStorage.getItem(`sfa_acta_signed_${activeCourseObj.code}`) === "true" ||
-                localStorage.getItem(`sfa_acta_signed_${activeCourseObj.id}`) === "true" ||
-                (isCycle2Done && (cCode.includes("-20") || cCode.includes("201"))) ||
-                (isCycle1Done && (cCode.includes("-10") || cCode.includes("101")))
-              );
+              const isActaSigned = Boolean(activeCourseObj.isGradesClosed);
               return (
                 <button
                   type="button"
@@ -731,6 +545,9 @@ export default function MgeNotasTab({
             })()}
           </div>
 
+          <div className="border-b border-slate-200 bg-white p-3">
+            <input aria-label="Buscar estudiante en notas" value={studentSearch} onChange={(event) => setStudentSearch(event.target.value)} placeholder="Buscar por DNI o nombre..." className="w-full md:max-w-sm border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold" />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
@@ -743,14 +560,14 @@ export default function MgeNotasTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {studentsInActiveCourse.length === 0 ? (
+                {filteredCourseStudents.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-5 py-12 text-center text-slate-400 font-extrabold uppercase">
                       No hay alumnos matriculados en la carrera de este curso ({activeCourseObj?.career || (isCourseContabilidad ? "Contabilidad" : "Electricidad Industrial")}) para calificar.
                     </td>
                   </tr>
                 ) : (
-                  studentsInActiveCourse.map((st) => {
+                  pagination.items.map((st) => {
                     const existingScore = currentGradesForTask[st.dni];
                     const currentTemp = temporaryGrades[st.dni];
                     const scoreToEvaluate = currentTemp !== undefined ? currentTemp : existingScore;
@@ -828,6 +645,7 @@ export default function MgeNotasTab({
               </tbody>
             </table>
           </div>
+          <Pagination total={filteredCourseStudents.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="estudiantes" />
         </div>
       )}
 

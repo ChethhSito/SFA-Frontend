@@ -4,6 +4,7 @@ import { Applicant, Enrollment } from "../../../types";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "../../ui/Card";
 import PageHeader from "../../ui/PageHeader";
 import PageTransition from "../../ui/PageTransition";
+import { Pagination, usePagination } from "../../ui/Pagination";
 
 interface VistasTabProps {
   applicants: Applicant[];
@@ -35,6 +36,7 @@ export const VistasTab: React.FC<VistasTabProps> = ({
     const isPayment = app.paymentStatus === "Validado";
     return isDni && isCert && isPartida && isFoto && isPayment;
   });
+  const pagination = usePagination<Applicant>(completedDossiers, 10, selectedPeriodId, "sfa_admin_exam_results_page_size");
 
   const admittedList = activeApps.filter((a) => a.admitted === "ADMITIDO" || a.admitted === true);
   const enrolledList = enrollments.filter((enr) => {
@@ -222,8 +224,8 @@ export const VistasTab: React.FC<VistasTabProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-slate-700 bg-white">
-                    {completedDossiers.map((app, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
+                    {pagination.items.map((app) => (
+                      <tr key={app.dni} className="hover:bg-slate-50/50 transition-colors">
                         <td className="p-4 text-left">
                           <span className="font-black text-slate-900 block">
                             {app.name} {app.lastName}
@@ -297,6 +299,7 @@ export const VistasTab: React.FC<VistasTabProps> = ({
                     ))}
                   </tbody>
                 </table>
+                <Pagination total={completedDossiers.length} page={pagination.page} pageSize={pagination.pageSize} pageCount={pagination.pageCount} onPageChange={pagination.setPage} onPageSizeChange={pagination.setPageSize} label="resultados" />
               </div>
             )}
           </CardContent>
